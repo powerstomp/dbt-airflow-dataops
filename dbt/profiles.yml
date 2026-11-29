@@ -13,7 +13,7 @@ dbt_airflow_project:
       windows_login: False
       encrypt: False
       trust_cert: True
-      threads: 4  # Number of concurrent operations
+      threads: 2  # Number of concurrent operations
       timeout_seconds: 300  # Query timeout in seconds
       retries: 3  # Number of retries for failed operations
       authentication: sql  # Explicitly specify SQL authentication

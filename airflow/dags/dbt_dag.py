@@ -15,7 +15,7 @@ dag = DAG(
     'dbt_transform',
     default_args=default_args,
     description='Run dbt models',
-    schedule_interval=timedelta(minutes=5),
+    schedule_interval='@daily',
     start_date=datetime(2024, 1, 1),
     catchup=False,
     tags=['dbt', 'sqlserver'],
