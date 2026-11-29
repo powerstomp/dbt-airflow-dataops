@@ -1,22 +1,62 @@
 dbt_airflow_project:
-  target: dev
+  target: "{{ env_var('DBT_TARGET', 'dev') }}"
   outputs:
     dev:
       type: sqlserver
       driver: 'ODBC Driver 17 for SQL Server'
-      server: host.docker.internal
+      server: "{{ env_var('DBT_SQL_SERVER', 'sqlserver') }}"
       port: 1433
-      database: AdventureWorks2014
+      database: "{{ env_var('DBT_SQL_DATABASE', 'AdventureWorks2014') }}"
       schema: dbo
-      user: imrandbtnew
-      password: 'Imran@12345'
+      user: "{{ env_var('DBT_SQL_USER', 'imrandbtnew') }}"
+      password: "{{ env_var('DBT_SQL_PASSWORD', 'Imran@12345') }}"
       windows_login: False
       encrypt: False
       trust_cert: True
-      threads: 2  # Number of concurrent operations
-      timeout_seconds: 300  # Query timeout in seconds
-      retries: 3  # Number of retries for failed operations
-      authentication: sql  # Explicitly specify SQL authentication
-      keepalives_idle: 0  # Disable keepalive to prevent connection issues
-      application_name: dbt_airflow_project  # Identify the application in SQL Server
-      retry_on_error: True  # Enable automatic retries on transient errors 
+      threads: 1
+      timeout_seconds: 300
+      retries: 3
+      authentication: sql
+      keepalives_idle: 0
+      application_name: dbt_airflow_project_dev
+      retry_on_error: True
+
+    test:
+      type: sqlserver
+      driver: 'ODBC Driver 17 for SQL Server'
+      server: "{{ env_var('TEST_SQL_SERVER', env_var('DBT_SQL_SERVER', 'sqlserver')) }}"
+      port: 1433
+      database: "{{ env_var('TEST_SQL_DATABASE', 'AdventureWorks2014') }}"
+      schema: test_dbo
+      user: "{{ env_var('TEST_SQL_USER', env_var('DBT_SQL_USER', 'imrandbtnew')) }}"
+      password: "{{ env_var('TEST_SQL_PASSWORD', env_var('DBT_SQL_PASSWORD', 'Imran@12345')) }}"
+      windows_login: False
+      encrypt: False
+      trust_cert: True
+      threads: 1
+      timeout_seconds: 300
+      retries: 3
+      authentication: sql
+      keepalives_idle: 0
+      application_name: dbt_airflow_project_test
+      retry_on_error: True
+
+    prod:
+      type: sqlserver
+      driver: 'ODBC Driver 17 for SQL Server'
+      server: "{{ env_var('PROD_SQL_SERVER', env_var('DBT_SQL_SERVER', 'sqlserver')) }}"
+      port: 1433
+      database: "{{ env_var('PROD_SQL_DATABASE', 'AdventureWorks2014') }}"
+      schema: prod_dbo
+      user: "{{ env_var('PROD_SQL_USER', env_var('DBT_SQL_USER', 'imrandbtnew')) }}"
+      password: "{{ env_var('PROD_SQL_PASSWORD', env_var('DBT_SQL_PASSWORD', 'Imran@12345')) }}"
+      windows_login: False
+      encrypt: False
+      trust_cert: True
+      threads: 2
+      timeout_seconds: 300
+      retries: 3
+      authentication: sql
+      keepalives_idle: 0
+      application_name: dbt_airflow_project_prod
+      retry_on_error: True

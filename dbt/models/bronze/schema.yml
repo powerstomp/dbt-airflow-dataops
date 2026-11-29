@@ -1,8 +1,93 @@
 version: 2
 
 models:
+  - name: brnz_customers
+    description: Bronze staging view combining AdventureWorks Customer and Person records
+    columns:
+      - name: CustomerID
+        description: Unique customer primary key
+        tests:
+          - unique
+          - not_null
+      - name: FirstName
+        description: Customer first name from Person.Person
+      - name: LastName
+        description: Customer last name from Person.Person
+      - name: EmailPromotion
+        description: Email promotion preference flag (0, 1, or 2)
+      - name: StoreID
+        description: Foreign key to store if customer is a store contact
+      - name: TerritoryID
+        description: Sales territory identifier
+      - name: last_modified_date
+        description: Timestamp when the customer record was last modified
+
+  - name: brnz_products
+    description: Bronze staging view combining AdventureWorks Product and ProductSubcategory records
+    columns:
+      - name: ProductID
+        description: Unique product primary key
+        tests:
+          - unique
+          - not_null
+      - name: ProductName
+        description: Name of the product
+        tests:
+          - not_null
+      - name: ProductNumber
+        description: Unique product SKU / number
+        tests:
+          - unique
+          - not_null
+      - name: MakeFlag
+        description: Flag indicating if product is manufactured in-house (1) or purchased (0)
+      - name: FinishedGoodsFlag
+        description: Flag indicating if product is a salable finished good
+      - name: Color
+        description: Product color
+      - name: SafetyStockLevel
+        description: Minimum inventory quantity before reorder
+      - name: ReorderPoint
+        description: Inventory level that triggers a purchase or work order
+      - name: StandardCost
+        description: Standard manufacturing or acquisition cost
+      - name: ListPrice
+        description: Selling list price
+      - name: Size
+        description: Product size
+      - name: SizeUnitMeasureCode
+        description: Unit of measure for product size
+      - name: WeightUnitMeasureCode
+        description: Unit of measure for product weight
+      - name: Weight
+        description: Product weight
+      - name: DaysToManufacture
+        description: Days required to manufacture the product
+      - name: ProductLine
+        description: Product line code (R = Road, M = Mountain, T = Touring, S = Standard)
+      - name: Class
+        description: Product class (H = High, M = Medium, L = Low)
+      - name: Style
+        description: Product style (W = Women's, M = Men's, U = Universal)
+      - name: ProductSubcategoryID
+        description: Foreign key to ProductSubcategory
+      - name: ProductModelID
+        description: Foreign key to ProductModel
+      - name: SellStartDate
+        description: Date product became available for sale
+      - name: SellEndDate
+        description: Date product was no longer available for sale
+      - name: DiscontinuedDate
+        description: Date product was discontinued
+      - name: SubcategoryName
+        description: Name of the product subcategory
+      - name: ProductCategoryID
+        description: Foreign key to ProductCategory
+      - name: last_modified_date
+        description: Timestamp when the product record was last modified
+
   - name: brnz_sales_orders
-    description: Staging model combining sales order headers and details
+    description: Bronze staging view combining sales order headers and line-item details
     columns:
       - name: sales_order_id
         description: Primary key for sales orders
@@ -19,9 +104,9 @@ models:
       - name: ship_date
         description: Date when the order was shipped
       - name: status
-        description: Current status of the order
+        description: Current status of the order (1-6)
       - name: online_order_flag
-        description: Flag indicating if the order was placed online
+        description: Flag indicating if the order was placed online (1) or via sales rep (0)
       - name: sales_order_number
         description: Unique sales order number
       - name: purchase_order_number
@@ -46,4 +131,4 @@ models:
       - dbt_utils.unique_combination_of_columns:
           combination_of_columns:
             - sales_order_id
-            - order_detail_id 
+            - order_detail_id

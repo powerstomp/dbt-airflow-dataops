@@ -26,8 +26,8 @@ product_sales as (
         avg(s.unit_price) as avg_selling_price,
         sum(s.line_total) - (sum(s.order_qty) * p.standard_cost) as total_profit,
         case 
-            when sum(s.order_qty) > 0 then 
-                (sum(s.line_total) - (sum(s.order_qty) * p.standard_cost)) / sum(s.line_total) * 100
+            when sum(s.order_qty) > 0 and sum(s.line_total) > 0 then 
+                (sum(s.line_total) - (sum(s.order_qty) * p.standard_cost)) / nullif(sum(s.line_total), 0) * 100
             else 0
         end as profit_margin_pct
     from products p

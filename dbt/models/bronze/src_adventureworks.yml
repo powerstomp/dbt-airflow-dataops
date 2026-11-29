@@ -2,8 +2,15 @@ version: 2
 
 sources:
   - name: adventureworks
+    description: Sales schema tables from AdventureWorks2014 OLTP database
     database: AdventureWorks2014
     schema: Sales
+    loaded_at_field: ModifiedDate
+    # AdventureWorks2014 is a static sample snapshot from 2014; warn after 24h to surface
+    # latency while setting error_after high enough so automated pipeline runs succeed.
+    freshness:
+      warn_after: {count: 24, period: hour}
+      error_after: {count: 6000, period: day}
     tables:
       - name: SalesOrderHeader
         description: Contains the sales order header information
@@ -13,8 +20,13 @@ sources:
         description: Contains customer information
 
   - name: adventureworks_production
+    description: Production schema tables from AdventureWorks2014 OLTP database
     database: AdventureWorks2014
     schema: Production
+    loaded_at_field: ModifiedDate
+    freshness:
+      warn_after: {count: 24, period: hour}
+      error_after: {count: 6000, period: day}
     tables:
       - name: Product
         description: Contains product information
@@ -22,8 +34,13 @@ sources:
         description: Contains product subcategory information
 
   - name: adventureworks_person
+    description: Person schema tables from AdventureWorks2014 OLTP database
     database: AdventureWorks2014
     schema: Person
+    loaded_at_field: ModifiedDate
+    freshness:
+      warn_after: {count: 24, period: hour}
+      error_after: {count: 6000, period: day}
     tables:
       - name: Person
-        description: Contains person information 
+        description: Contains person information
