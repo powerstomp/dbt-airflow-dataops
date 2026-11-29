@@ -1,7 +1,7 @@
 # AdventureWorks DataOps Pipeline (SQL Server + DBT + Airflow + GitHub Actions)
 
-[![DBT CI Pipeline](https://github.com/YOUR_USERNAME/YOUR_REPO/actions/workflows/ci.yml/badge.svg)](https://github.com/YOUR_USERNAME/YOUR_REPO/actions/workflows/ci.yml)
-[![Deploy Pipeline](https://github.com/YOUR_USERNAME/YOUR_REPO/actions/workflows/deploy.yml/badge.svg)](https://github.com/YOUR_USERNAME/YOUR_REPO/actions/workflows/deploy.yml)
+[![DBT CI Pipeline](https://github.com/powerstomp/dbt-airflow-dataops/actions/workflows/ci.yml/badge.svg)](https://github.com/powerstomp/dbt-airflow-dataops/actions/workflows/ci.yml)
+[![Deploy Pipeline](https://github.com/powerstomp/dbt-airflow-dataops/actions/workflows/deploy.yml/badge.svg)](https://github.com/powerstomp/dbt-airflow-dataops/actions/workflows/deploy.yml)
 
 End-to-end containerized DataOps pipeline that extracts **AdventureWorks2014** data from **Microsoft SQL Server**, transforms it through a Medallion architecture (**Bronze -> Silver -> Gold**) using **DBT**, orchestrates quality-gated execution with **Apache Airflow**, and automates testing and deployment with **GitHub Actions**.
 
