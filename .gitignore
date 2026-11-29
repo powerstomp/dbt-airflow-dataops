@@ -10,7 +10,9 @@ airflow/logs/
 *.pyc
 *.pyo
 
-# Misc / local logs / secrets
+# Misc / local logs / secrets / backups
 *.log
+logs/
+backups/
 .env
 .DS_Store

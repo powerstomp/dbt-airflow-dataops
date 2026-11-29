@@ -1,0 +1,123 @@
+name: Deploy Pipeline
+
+on:
+  push:
+    branches:
+      - develop
+      - main
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: 'Target deployment environment'
+        required: true
+        type: choice
+        default: dev
+        options:
+          - dev
+          - test
+          - prod
+
+jobs:
+  deploy:
+    name: Deploy DBT Pipeline
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Determine target environment
+        id: env
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            TARGET="${{ github.event.inputs.environment }}"
+          elif [ "${{ github.ref }}" = "refs/heads/main" ]; then
+            TARGET="prod"
+          else
+            TARGET="dev"
+          fi
+
+          case "$TARGET" in
+            prod) ENV_NAME="production" ;;
+            test) ENV_NAME="testing" ;;
+            *) ENV_NAME="development" ;;
+          esac
+
+          echo "target=$TARGET" >> "$GITHUB_OUTPUT"
+          echo "environment=$ENV_NAME" >> "$GITHUB_OUTPUT"
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.9'
+
+      - name: Install system and DBT dependencies
+        run: |
+          sudo apt-get update && sudo apt-get install -y --no-install-recommends unixodbc
+          pip install dbt-core==1.8.7 dbt-sqlserver==1.8.7 pyodbc
+
+      - name: Pre-deployment validation (DBT deps & compile)
+        run: |
+          cd dbt
+          dbt deps --profiles-dir . --target "${{ steps.env.outputs.target }}"
+          dbt compile --profiles-dir . --target "${{ steps.env.outputs.target }}"
+
+      - name: Deploy and run smoke tests (when remote SQL Server secret is configured)
+        id: deploy_exec
+        env:
+          TARGET: ${{ steps.env.outputs.target }}
+          ENVIRONMENT: ${{ steps.env.outputs.environment }}
+          DBT_SQL_SERVER: ${{ secrets.DBT_SQL_SERVER }}
+          DBT_SQL_USER: ${{ secrets.DBT_SQL_USER }}
+          DBT_SQL_PASSWORD: ${{ secrets.DBT_SQL_PASSWORD }}
+          TEST_SQL_SERVER: ${{ secrets.TEST_SQL_SERVER }}
+          TEST_SQL_USER: ${{ secrets.TEST_SQL_USER }}
+          TEST_SQL_PASSWORD: ${{ secrets.TEST_SQL_PASSWORD }}
+          PROD_SQL_SERVER: ${{ secrets.PROD_SQL_SERVER }}
+          PROD_SQL_USER: ${{ secrets.PROD_SQL_USER }}
+          PROD_SQL_PASSWORD: ${{ secrets.PROD_SQL_PASSWORD }}
+        run: |
+          if [ -n "${DBT_SQL_SERVER:-}" ] || [ -n "${TEST_SQL_SERVER:-}" ] || [ -n "${PROD_SQL_SERVER:-}" ]; then
+            chmod +x scripts/deploy.sh scripts/rollback.sh scripts/smoke_tests.py
+            ./scripts/deploy.sh "$ENVIRONMENT" "$TARGET"
+            python scripts/smoke_tests.py --server "${PROD_SQL_SERVER:-${TEST_SQL_SERVER:-$DBT_SQL_SERVER}}"
+            echo "mode=live" >> "$GITHUB_OUTPUT"
+          else
+            echo "No remote SQL Server secret configured; running offline artifact deployment & docs generation."
+            cd dbt
+            dbt docs generate --empty-catalog --profiles-dir . --target "$TARGET"
+            mkdir -p ../logs
+            echo "[$(date -u)] Offline deployment validation passed for environment=$ENVIRONMENT target=$TARGET" > "../logs/deploy_${TARGET}.log"
+            echo "mode=offline-validated" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Upload deployment logs and artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: deployment-${{ steps.env.outputs.target }}-artifacts
+          path: |
+            dbt/target/
+            logs/
+          retention-days: 14
+
+      - name: Publish deployment summary
+        if: always()
+        run: |
+          {
+            echo "## Deployment Summary"
+            echo "- **Environment:** \`${{ steps.env.outputs.environment }}\`"
+            echo "- **DBT Target:** \`${{ steps.env.outputs.target }}\`"
+            echo "- **Execution Mode:** \`${{ steps.deploy_exec.outputs.mode }}\`"
+            echo "- **Status:** \`${{ job.status }}\`"
+            echo "- **Commit:** \`${{ github.sha }}\`"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Notify Slack (optional)
+        if: always() && env.SLACK_WEBHOOK_URL != ''
+        env:
+          SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
+        run: |
+          curl -s -X POST -H 'Content-type: application/json' \
+            --data "{\"text\":\"Deploy to *${{ steps.env.outputs.environment }}* (\`${{ steps.env.outputs.target }}\`): *${{ job.status }}*\"}" \
+            "$SLACK_WEBHOOK_URL"

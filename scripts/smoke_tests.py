@@ -1,0 +1,112 @@
+#!/usr/bin/env python3
+"""Post-deployment smoke tests for AdventureWorks Medallion tables in SQL Server."""
+
+import argparse
+import os
+import sys
+
+import pyodbc
+
+
+class SmokeTests:
+    """Validates schema presence, row counts, and key integrity after deployment."""
+
+    def __init__(self, server: str, database: str, user: str, password: str, schema: str = "dbo"):
+        self.schema = schema
+        self.conn_string = (
+            "DRIVER={ODBC Driver 17 for SQL Server};"
+            f"SERVER={server};"
+            f"DATABASE={database};"
+            f"UID={user};"
+            f"PWD={password};"
+            "TrustServerCertificate=yes;"
+        )
+        self.connection = None
+
+    def connect(self) -> bool:
+        """Open connection to SQL Server."""
+        try:
+            self.connection = pyodbc.connect(self.conn_string, timeout=15)
+            print("[OK] Connected to SQL Server")
+            return True
+        except Exception as exc:
+            print(f"[FAIL] Database connection failed: {exc}")
+            return False
+
+    def check_object_exists(self, schema: str, name: str) -> bool:
+        """Check whether a table or view exists in INFORMATION_SCHEMA.TABLES."""
+        query = """
+            SELECT COUNT(*)
+            FROM INFORMATION_SCHEMA.TABLES
+            WHERE TABLE_SCHEMA = ? AND TABLE_NAME = ?
+        """
+        cursor = self.connection.cursor()
+        cursor.execute(query, (schema, name))
+        exists = cursor.fetchone()[0] > 0
+        status = "OK" if exists else "FAIL"
+        print(f"[{status}] Object {schema}.{name} exists={exists}")
+        return exists
+
+    def check_min_rows(self, schema: str, table: str, min_rows: int = 1) -> bool:
+        """Verify table/view has at least min_rows rows."""
+        cursor = self.connection.cursor()
+        cursor.execute(f"SELECT COUNT(*) FROM [{schema}].[{table}]")
+        count = cursor.fetchone()[0]
+        passed = count >= min_rows
+        status = "OK" if passed else "FAIL"
+        print(f"[{status}] {schema}.{table} row_count={count} (min={min_rows})")
+        return passed
+
+    def check_no_nulls(self, schema: str, table: str, column: str) -> bool:
+        """Verify primary key column contains zero NULL values."""
+        cursor = self.connection.cursor()
+        cursor.execute(f"SELECT COUNT(*) FROM [{schema}].[{table}] WHERE [{column}] IS NULL")
+        null_count = cursor.fetchone()[0]
+        passed = null_count == 0
+        status = "OK" if passed else "FAIL"
+        print(f"[{status}] {schema}.{table}.{column} null_count={null_count}")
+        return passed
+
+    def run(self) -> bool:
+        """Execute full post-deployment smoke test suite."""
+        checks = [
+            self.check_object_exists(f"{self.schema}_bronze", "brnz_sales_orders"),
+            self.check_object_exists(f"{self.schema}_silver", "slvr_sales_orders"),
+            self.check_object_exists(f"{self.schema}_gold", "gld_sales_summary"),
+            self.check_min_rows(f"{self.schema}_gold", "gld_sales_summary", min_rows=1),
+            self.check_min_rows(f"{self.schema}_gold", "gld_customer_metrics", min_rows=1),
+            self.check_min_rows(f"{self.schema}_gold", "gld_product_performance", min_rows=1),
+            self.check_no_nulls(f"{self.schema}_gold", "gld_sales_summary", "order_date"),
+        ]
+        passed = sum(1 for c in checks if c)
+        print(f"Smoke tests summary: {passed}/{len(checks)} passed")
+        return all(checks)
+
+    def close(self) -> None:
+        """Close SQL Server connection."""
+        if self.connection:
+            self.connection.close()
+
+
+def main() -> int:
+    """CLI entry point for post-deployment smoke tests."""
+    parser = argparse.ArgumentParser(description="Run post-deployment SQL Server smoke tests")
+    parser.add_argument("--server", default=os.environ.get("DBT_SQL_SERVER", "localhost"))
+    parser.add_argument("--database", default=os.environ.get("DBT_SQL_DATABASE", "AdventureWorks2014"))
+    parser.add_argument("--user", default=os.environ.get("DBT_SQL_USER", "imrandbtnew"))
+    parser.add_argument("--password", default=os.environ.get("DBT_SQL_PASSWORD", "Imran@12345"))
+    parser.add_argument("--schema", default="dbo", help="Base schema prefix (e.g., dbo, prod_dbo)")
+    args = parser.parse_args()
+
+    runner = SmokeTests(args.server, args.database, args.user, args.password, args.schema)
+    if not runner.connect():
+        return 1
+
+    try:
+        return 0 if runner.run() else 1
+    finally:
+        runner.close()
+
+
+if __name__ == "__main__":
+    sys.exit(main())

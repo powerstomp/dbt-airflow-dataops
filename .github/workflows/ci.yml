@@ -1,0 +1,148 @@
+name: DBT CI Pipeline
+
+on:
+  push:
+    branches: [main, develop, 'feature/**']
+  pull_request:
+    branches: [main, develop]
+
+jobs:
+  pr-validation:
+    name: Pull Request Validation
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Validate PR title format
+        env:
+          PR_TITLE: ${{ github.event.pull_request.title }}
+        run: |
+          echo "Checking PR title: $PR_TITLE"
+          if ! echo "$PR_TITLE" | grep -qE '^(feat|fix|chore|docs|test|refactor|ci|build|perf|style)(\([a-zA-Z0-9_-]+\))?: .+'; then
+            echo "::warning::PR title does not follow Conventional Commits (e.g., 'feat(dbt): add silver model')"
+          fi
+
+      - name: Check for merge conflict markers
+        run: |
+          if git grep -nE '^(<<<<<<<|=======|>>>>>>>)' -- ':!.github/workflows/ci.yml'; then
+            echo "ERROR: Merge conflict markers detected!"
+            exit 1
+          fi
+
+      - name: Check for oversized files (>5MB)
+        run: |
+          oversized=$(find . -path ./.git -prune -o -type f -size +5M -print)
+          if [ -n "$oversized" ]; then
+            echo "ERROR: Oversized files detected:"
+            echo "$oversized"
+            exit 1
+          fi
+
+  lint-python:
+    name: Python Code Quality
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.9'
+
+      - name: Install Python linters
+        run: pip install flake8 black
+
+      - name: Syntax check Python files
+        run: python -m py_compile airflow/dags/dbt_dag.py scripts/smoke_tests.py
+
+      - name: Lint with flake8
+        run: flake8 airflow/dags scripts --config=.flake8 --count --show-source --statistics
+
+      - name: Check formatting with black
+        run: black --check --line-length=100 airflow/dags scripts
+
+  lint-sql:
+    name: Lint SQL Models
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.9'
+
+      - name: Install unixodbc and SQLFluff
+        run: |
+          sudo apt-get update && sudo apt-get install -y --no-install-recommends unixodbc
+          pip install dbt-core==1.8.7 dbt-sqlserver==1.8.7 sqlfluff sqlfluff-templater-dbt
+
+      - name: Install DBT packages
+        run: |
+          cd dbt
+          dbt deps --profiles-dir .
+
+      - name: Lint DBT SQL models
+        run: |
+          cd dbt
+          sqlfluff lint models/ --config .sqlfluff
+
+  dbt-compile-and-test:
+    name: DBT Compile, Test & Docs
+    runs-on: ubuntu-latest
+    needs: [lint-python, lint-sql]
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.9'
+
+      - name: Install unixodbc and DBT
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends unixodbc
+          pip install dbt-core==1.8.7 dbt-sqlserver==1.8.7
+
+      - name: Install DBT dependencies
+        run: |
+          cd dbt
+          dbt deps --profiles-dir .
+
+      - name: Compile DBT models
+        run: |
+          cd dbt
+          dbt compile --profiles-dir . --target dev
+
+      - name: Run DBT tests (when SQL Server secret is configured)
+        if: env.DBT_SQL_SERVER != ''
+        env:
+          DBT_SQL_SERVER: ${{ secrets.DBT_SQL_SERVER }}
+          DBT_SQL_USER: ${{ secrets.DBT_SQL_USER }}
+          DBT_SQL_PASSWORD: ${{ secrets.DBT_SQL_PASSWORD }}
+        run: |
+          cd dbt
+          dbt run --profiles-dir . --target dev
+          dbt test --profiles-dir . --target dev
+
+      - name: Generate DBT documentation
+        run: |
+          cd dbt
+          dbt docs generate --empty-catalog --profiles-dir . --target dev
+
+      - name: Upload DBT compiled and docs artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: dbt-ci-artifacts
+          path: dbt/target/
+          retention-days: 7
