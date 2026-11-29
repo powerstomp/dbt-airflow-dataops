@@ -1,0 +1,16 @@
+# DBT generated artifacts
+dbt/target/
+dbt/dbt_packages/
+dbt/logs/
+dbt/.user.yml
+
+# Airflow logs & Python cache
+airflow/logs/
+**/__pycache__/
+*.pyc
+*.pyo
+
+# Misc / local logs / secrets
+*.log
+.env
+.DS_Store
