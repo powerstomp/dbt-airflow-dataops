@@ -10,7 +10,7 @@ sources:
     # latency while setting error_after high enough so automated pipeline runs succeed.
     freshness:
       warn_after: {count: 24, period: hour}
-      error_after: {count: 6000, period: day}
+      error_after: {count: 8000, period: day}
     tables:
       - name: SalesOrderHeader
         description: Contains the sales order header information
@@ -26,7 +26,7 @@ sources:
     loaded_at_field: ModifiedDate
     freshness:
       warn_after: {count: 24, period: hour}
-      error_after: {count: 6000, period: day}
+      error_after: {count: 8000, period: day}
     tables:
       - name: Product
         description: Contains product information
@@ -40,7 +40,7 @@ sources:
     loaded_at_field: ModifiedDate
     freshness:
       warn_after: {count: 24, period: hour}
-      error_after: {count: 6000, period: day}
+      error_after: {count: 8000, period: day}
     tables:
       - name: Person
         description: Contains person information

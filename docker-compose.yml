@@ -60,6 +60,7 @@ services:
     build:
       context: ./airflow
       dockerfile: Dockerfile
+    restart: on-failure
     depends_on:
       - airflow-webserver
     environment:
@@ -87,6 +88,8 @@ services:
       - sqlserver
     volumes:
       - ./dbt:/usr/app/dbt
+    ports:
+      - "8081:8081"
     command: tail -f /dev/null  # Keep container running
     networks:
       - dbt_airflow_network
