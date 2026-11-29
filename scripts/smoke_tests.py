@@ -92,7 +92,9 @@ def main() -> int:
     """CLI entry point for post-deployment smoke tests."""
     parser = argparse.ArgumentParser(description="Run post-deployment SQL Server smoke tests")
     parser.add_argument("--server", default=os.environ.get("DBT_SQL_SERVER", "localhost"))
-    parser.add_argument("--database", default=os.environ.get("DBT_SQL_DATABASE", "AdventureWorks2014"))
+    parser.add_argument(
+        "--database", default=os.environ.get("DBT_SQL_DATABASE", "AdventureWorks2014")
+    )
     parser.add_argument("--user", default=os.environ.get("DBT_SQL_USER", "imrandbtnew"))
     parser.add_argument("--password", default=os.environ.get("DBT_SQL_PASSWORD", "Imran@12345"))
     parser.add_argument("--schema", default="dbo", help="Base schema prefix (e.g., dbo, prod_dbo)")

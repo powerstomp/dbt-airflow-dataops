@@ -101,10 +101,7 @@ with DAG(
     max_active_runs=1,
     tags=["dbt", "sqlserver", "dataops", "medallion"],
 ) as dag:
-    dbt_cmd_prefix = (
-        f"cd {DBT_PROJECT_DIR} && "
-        f"dbt --no-use-colors"
-    )
+    dbt_cmd_prefix = f"cd {DBT_PROJECT_DIR} && " f"dbt --no-use-colors"
     dbt_flags = f"--profiles-dir {DBT_PROJECT_DIR} --target {DBT_TARGET}"
 
     dbt_deps = BashOperator(
