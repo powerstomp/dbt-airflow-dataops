@@ -38,7 +38,7 @@ USER airflow
 COPY requirements.txt /opt/airflow/requirements.txt
 RUN pip install --no-cache-dir -r /opt/airflow/requirements.txt \
     && pip install apache-airflow-providers-docker \
-    && pip install dbt-sqlserver
+    && pip install dbt-core==1.8.7 dbt-sqlserver==1.8.7
 
 # Create DBT directory
 RUN mkdir -p /opt/airflow/dbt

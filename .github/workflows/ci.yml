@@ -10,7 +10,7 @@ jobs:
   pr-validation:
     name: Pull Request Validation
     if: github.event_name == 'pull_request'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
 
     steps:
       - name: Checkout code
@@ -43,7 +43,7 @@ jobs:
 
   lint-python:
     name: Python Code Quality
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
 
     steps:
       - name: Checkout code
@@ -68,7 +68,7 @@ jobs:
 
   lint-sql:
     name: Lint SQL Models
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
 
     steps:
       - name: Checkout code
@@ -89,7 +89,7 @@ jobs:
 
   dbt-compile-and-test:
     name: DBT Compile, Test & Docs
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     needs: [lint-python, lint-sql]
 
     steps:
