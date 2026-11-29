@@ -47,36 +47,53 @@ class SmokeTests:
         print(f"[{status}] Object {schema}.{name} exists={exists}")
         return exists
 
+    def _layer_schema(self, layer: str) -> str:
+        """Resolve SQL Server schema name matching dbt-sqlserver default-schema behavior."""
+        if not self.schema or self.schema == "dbo":
+            return layer
+        return f"{self.schema}_{layer}"
+
     def check_min_rows(self, schema: str, table: str, min_rows: int = 1) -> bool:
         """Verify table/view has at least min_rows rows."""
-        cursor = self.connection.cursor()
-        cursor.execute(f"SELECT COUNT(*) FROM [{schema}].[{table}]")
-        count = cursor.fetchone()[0]
-        passed = count >= min_rows
-        status = "OK" if passed else "FAIL"
-        print(f"[{status}] {schema}.{table} row_count={count} (min={min_rows})")
-        return passed
+        try:
+            cursor = self.connection.cursor()
+            cursor.execute(f"SELECT COUNT(*) FROM [{schema}].[{table}]")
+            count = cursor.fetchone()[0]
+            passed = count >= min_rows
+            status = "OK" if passed else "FAIL"
+            print(f"[{status}] {schema}.{table} row_count={count} (min={min_rows})")
+            return passed
+        except pyodbc.Error as exc:
+            print(f"[FAIL] {schema}.{table} query error: {exc}")
+            return False
 
     def check_no_nulls(self, schema: str, table: str, column: str) -> bool:
         """Verify primary key column contains zero NULL values."""
-        cursor = self.connection.cursor()
-        cursor.execute(f"SELECT COUNT(*) FROM [{schema}].[{table}] WHERE [{column}] IS NULL")
-        null_count = cursor.fetchone()[0]
-        passed = null_count == 0
-        status = "OK" if passed else "FAIL"
-        print(f"[{status}] {schema}.{table}.{column} null_count={null_count}")
-        return passed
+        try:
+            cursor = self.connection.cursor()
+            cursor.execute(f"SELECT COUNT(*) FROM [{schema}].[{table}] WHERE [{column}] IS NULL")
+            null_count = cursor.fetchone()[0]
+            passed = null_count == 0
+            status = "OK" if passed else "FAIL"
+            print(f"[{status}] {schema}.{table}.{column} null_count={null_count}")
+            return passed
+        except pyodbc.Error as exc:
+            print(f"[FAIL] {schema}.{table}.{column} null check error: {exc}")
+            return False
 
     def run(self) -> bool:
         """Execute full post-deployment smoke test suite."""
+        bronze = self._layer_schema("bronze")
+        silver = self._layer_schema("silver")
+        gold = self._layer_schema("gold")
         checks = [
-            self.check_object_exists(f"{self.schema}_bronze", "brnz_sales_orders"),
-            self.check_object_exists(f"{self.schema}_silver", "slvr_sales_orders"),
-            self.check_object_exists(f"{self.schema}_gold", "gld_sales_summary"),
-            self.check_min_rows(f"{self.schema}_gold", "gld_sales_summary", min_rows=1),
-            self.check_min_rows(f"{self.schema}_gold", "gld_customer_metrics", min_rows=1),
-            self.check_min_rows(f"{self.schema}_gold", "gld_product_performance", min_rows=1),
-            self.check_no_nulls(f"{self.schema}_gold", "gld_sales_summary", "order_date"),
+            self.check_object_exists(bronze, "brnz_sales_orders"),
+            self.check_object_exists(silver, "slvr_sales_orders"),
+            self.check_object_exists(gold, "gld_sales_summary"),
+            self.check_min_rows(gold, "gld_sales_summary", min_rows=1),
+            self.check_min_rows(gold, "gld_customer_metrics", min_rows=1),
+            self.check_min_rows(gold, "gld_product_performance", min_rows=1),
+            self.check_no_nulls(gold, "gld_sales_summary", "order_date"),
         ]
         passed = sum(1 for c in checks if c)
         print(f"Smoke tests summary: {passed}/{len(checks)} passed")

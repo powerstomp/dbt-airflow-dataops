@@ -101,7 +101,13 @@ with DAG(
     max_active_runs=1,
     tags=["dbt", "sqlserver", "dataops", "medallion"],
 ) as dag:
-    dbt_cmd_prefix = f"cd {DBT_PROJECT_DIR} && " f"dbt --no-use-colors"
+    dbt_cmd_prefix = (
+        f"cd {DBT_PROJECT_DIR} && "
+        "export DBT_PACKAGES_INSTALL_PATH=/tmp/dbt_packages "
+        "DBT_TARGET_PATH=/tmp/dbt_target "
+        "DBT_LOG_PATH=/tmp/dbt_logs && "
+        "dbt --no-use-colors"
+    )
     dbt_flags = f"--profiles-dir {DBT_PROJECT_DIR} --target {DBT_TARGET}"
 
     dbt_deps = BashOperator(
