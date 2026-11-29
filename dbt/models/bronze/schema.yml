@@ -113,12 +113,22 @@ models:
         description: Customer purchase order number
       - name: customer_id
         description: Foreign key reference to customer
+        tests:
+          - not_null
+          - relationships:
+              to: ref('brnz_customers')
+              field: CustomerID
       - name: sales_person_id
         description: ID of the sales person
       - name: territory_id
         description: Sales territory ID
       - name: product_id
         description: Foreign key reference to product
+        tests:
+          - not_null
+          - relationships:
+              to: ref('brnz_products')
+              field: ProductID
       - name: order_qty
         description: Quantity ordered
       - name: unit_price

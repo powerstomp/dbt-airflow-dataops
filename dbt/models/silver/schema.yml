@@ -2,20 +2,40 @@ version: 2
 
 models:
   - name: slvr_customers
-    description: Cleaned and standardized customer data
+    description: Cleaned and standardized customer data with fallback names
     columns:
       - name: customer_id
         description: Unique customer identifier
         tests:
           - unique
           - not_null
+      - name: first_name
+        description: Standardized customer first name
+        tests:
+          - not_null
+      - name: last_name
+        description: Standardized customer last name
+        tests:
+          - not_null
       - name: full_name
         description: Customer full name
+        tests:
+          - not_null
       - name: email_promotion
-        description: Email promotion preference
+        description: Email promotion preference flag (0 = none, 1 = AdventureWorks, 2 = partners)
+        tests:
+          - accepted_values:
+              values: [0, 1, 2]
+              quote: false
+      - name: store_id
+        description: Associated store identifier if applicable
+      - name: territory_id
+        description: Sales territory identifier
+      - name: last_modified_date
+        description: Timestamp when the source record was last modified
 
   - name: slvr_products
-    description: Cleaned and standardized product data
+    description: Cleaned and standardized product catalog data
     columns:
       - name: product_id
         description: Unique product identifier
@@ -24,26 +44,164 @@ models:
           - not_null
       - name: product_name
         description: Product name
+        tests:
+          - not_null
+      - name: product_number
+        description: Unique product SKU number
+        tests:
+          - unique
+          - not_null
+      - name: color
+        description: Standardized product color ('N/A' when unspecified)
+        tests:
+          - not_null
+      - name: standard_cost
+        description: Standard manufacturing or acquisition cost
+        tests:
+          - not_null
+          - non_negative_value
       - name: list_price
         description: Product list price
         tests:
           - not_null
+          - non_negative_value
+      - name: size
+        description: Product size ('N/A' when unspecified)
+      - name: weight
+        description: Product weight in source units (0 when unspecified)
+        tests:
+          - non_negative_value
+      - name: product_line
+        description: Product line code
+      - name: class
+        description: Product quality class
+      - name: style
+        description: Product style
+      - name: subcategory_id
+        description: Foreign key to product subcategory
+      - name: subcategory_name
+        description: Subcategory name ('Uncategorized' when unspecified)
+      - name: category_id
+        description: Foreign key to product category
+      - name: sell_start_date
+        description: Date product became available for sale
+      - name: sell_end_date
+        description: Date product ceased to be available for sale
+      - name: is_discontinued
+        description: Flag indicating if the product is discontinued (1) or active (0)
+        tests:
+          - not_null
+          - accepted_values:
+              values: [0, 1]
+              quote: false
+      - name: last_modified_date
+        description: Timestamp when the source record was last modified
 
   - name: slvr_sales_orders
-    description: Cleaned sales order data with calculated fields
+    description: Cleaned and enriched sales order line items joined with customer and product attributes
     columns:
       - name: sales_order_id
         description: Sales order identifier
         tests:
           - not_null
       - name: order_detail_id
-        description: Order detail identifier
+        description: Order detail line-item identifier
         tests:
           - not_null
+      - name: order_date
+        description: Date when the order was placed
+        tests:
+          - not_null
+          - date_in_range:
+              min_date: '2010-01-01'
+              max_date: '2030-01-01'
+      - name: due_date
+        description: Date when the order is due
+        tests:
+          - valid_date_sequence:
+              earlier_date_column: order_date
+      - name: ship_date
+        description: Date when the order was shipped
+        tests:
+          - valid_date_sequence:
+              earlier_date_column: order_date
+      - name: status
+        description: Order status code (1-6)
+        tests:
+          - accepted_values:
+              values: [1, 2, 3, 4, 5, 6]
+              quote: false
+      - name: order_channel
+        description: Sales channel derived from online_order_flag ('Online' or 'Offline')
+        tests:
+          - not_null
+          - accepted_values:
+              values: ['Online', 'Offline']
+      - name: sales_order_number
+        description: Unique human-readable sales order number
+      - name: purchase_order_number
+        description: Customer purchase order reference number
+      - name: customer_id
+        description: Foreign key to slvr_customers
+        tests:
+          - not_null
+          - relationships:
+              to: ref('slvr_customers')
+              field: customer_id
+      - name: customer_name
+        description: Enriched customer full name
+      - name: sales_person_id
+        description: Sales representative identifier
+      - name: territory_id
+        description: Sales territory identifier
+      - name: product_id
+        description: Foreign key to slvr_products
+        tests:
+          - not_null
+          - relationships:
+              to: ref('slvr_products')
+              field: product_id
+      - name: product_name
+        description: Enriched product name
+      - name: subcategory_name
+        description: Enriched product subcategory name
+      - name: order_qty
+        description: Quantity ordered (strictly positive)
+        tests:
+          - not_null
+          - positive_value
+      - name: unit_price
+        description: Unit selling price
+        tests:
+          - not_null
+          - non_negative_value
+      - name: unit_price_discount
+        description: Per-unit discount applied
+        tests:
+          - non_negative_value
       - name: line_total
         description: Total amount for line item
         tests:
           - not_null
+          - non_negative_value
+      - name: gross_amount
+        description: Pre-discount gross line amount (unit_price * order_qty)
+        tests:
+          - not_null
+          - non_negative_value
+      - name: effective_unit_price
+        description: Effective net unit price after discount
+        tests:
+          - non_negative_value
+      - name: estimated_profit
+        description: Estimated line profit (line_total - order_qty * standard_cost)
+      - name: has_discount
+        description: Indicator flag (1 = discounted, 0 = full price)
+        tests:
+          - not_null
+          - accepted_values:
+              values: [0, 1]
+              quote: false
     tests:
       - dbt_utils.unique_combination_of_columns:
           combination_of_columns:
