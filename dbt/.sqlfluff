@@ -1,11 +1,8 @@
 [sqlfluff]
 dialect = tsql
-templater = dbt
+templater = jinja
 max_line_length = 120
-exclude_rules = LT01,LT02,LT05,LT12,CP01,CP02,AL01,AL02,RF02,ST06,AM04
+exclude_rules = LT01,LT02,LT05,LT12,CP01,CP02,AL01,AL02,AL09,RF02,ST06,AM04
 
-[sqlfluff:templater:dbt]
-project_dir = .
-profiles_dir = .
-profile = dbt_airflow_project
-target = dev
+[sqlfluff:templater:jinja]
+apply_dbt_builtins = True

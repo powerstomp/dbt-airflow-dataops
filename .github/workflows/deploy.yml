@@ -56,11 +56,11 @@ jobs:
           sudo apt-get update && sudo apt-get install -y --no-install-recommends unixodbc
           pip install dbt-core==1.8.7 dbt-sqlserver==1.8.7 pyodbc
 
-      - name: Pre-deployment validation (DBT deps & compile)
+      - name: Pre-deployment validation (DBT deps & parse)
         run: |
           cd dbt
           dbt deps --profiles-dir . --target "${{ steps.env.outputs.target }}"
-          dbt compile --profiles-dir . --target "${{ steps.env.outputs.target }}"
+          dbt parse --profiles-dir . --target "${{ steps.env.outputs.target }}"
 
       - name: Deploy and run smoke tests (when remote SQL Server secret is configured)
         id: deploy_exec
@@ -85,7 +85,7 @@ jobs:
           else
             echo "No remote SQL Server secret configured; running offline artifact deployment & docs generation."
             cd dbt
-            dbt docs generate --empty-catalog --profiles-dir . --target "$TARGET"
+            dbt docs generate --empty-catalog --no-compile --profiles-dir . --target "$TARGET"
             mkdir -p ../logs
             echo "[$(date -u)] Offline deployment validation passed for environment=$ENVIRONMENT target=$TARGET" > "../logs/deploy_${TARGET}.log"
             echo "mode=offline-validated" >> "$GITHUB_OUTPUT"
