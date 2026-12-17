@@ -1,6 +1,6 @@
 # System Architecture & Data Lineage
 
-![Architecture Diagram](architecture_diagram.svg)
+![Architecture Diagram](architecture_diagram.png)
 
 ## 1. Container & Network Topology
 
