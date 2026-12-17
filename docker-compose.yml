@@ -44,6 +44,8 @@ services:
       - AIRFLOW__CORE__FERNET_KEY=46BKJoQYlPPOexq0OhDZnIlNepKFf87WFwLbfzqDDho=
       - AIRFLOW__CORE__PARALLELISM=2
       - AIRFLOW__WEBSERVER__WORKERS=1
+      - DBT_TARGET=${DBT_TARGET:-dev}
+      - AIRFLOW_ALERT_WEBHOOK_URL=${AIRFLOW_ALERT_WEBHOOK_URL:-}
     volumes:
       - ./airflow/dags:/opt/airflow/dags
       - ./airflow/logs:/opt/airflow/logs
@@ -70,6 +72,8 @@ services:
       - AIRFLOW__CORE__FERNET_KEY=46BKJoQYlPPOexq0OhDZnIlNepKFf87WFwLbfzqDDho=
       - AIRFLOW__CORE__PARALLELISM=2
       - AIRFLOW__SCHEDULER__PARSING_PROCESSES=1
+      - DBT_TARGET=${DBT_TARGET:-dev}
+      - AIRFLOW_ALERT_WEBHOOK_URL=${AIRFLOW_ALERT_WEBHOOK_URL:-}
     volumes:
       - ./airflow/dags:/opt/airflow/dags
       - ./airflow/logs:/opt/airflow/logs
