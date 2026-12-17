@@ -1,6 +1,9 @@
 {{
     config(
-        materialized='table'
+        materialized='table',
+        post_hook=[
+            "IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'idx_gld_sales_summary_date' AND object_id = OBJECT_ID('{{ this }}')) CREATE UNIQUE NONCLUSTERED INDEX idx_gld_sales_summary_date ON {{ this }} (order_date) INCLUDE (total_orders, unique_customers, total_items_sold, total_revenue)"
+        ]
     )
 }}
 
