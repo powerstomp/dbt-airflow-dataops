@@ -7,6 +7,30 @@ import sys
 
 import pyodbc
 
+TARGET_DEFAULTS = {
+    "dev": {
+        "server_env": "DBT_SQL_SERVER",
+        "database_env": "DBT_SQL_DATABASE",
+        "user_env": "DBT_SQL_USER",
+        "password_env": "DBT_SQL_PASSWORD",
+        "schema": "dbo",
+    },
+    "test": {
+        "server_env": "TEST_SQL_SERVER",
+        "database_env": "TEST_SQL_DATABASE",
+        "user_env": "TEST_SQL_USER",
+        "password_env": "TEST_SQL_PASSWORD",
+        "schema": "test_dbo",
+    },
+    "prod": {
+        "server_env": "PROD_SQL_SERVER",
+        "database_env": "PROD_SQL_DATABASE",
+        "user_env": "PROD_SQL_USER",
+        "password_env": "PROD_SQL_PASSWORD",
+        "schema": "prod_dbo",
+    },
+}
+
 
 class SmokeTests:
     """Validates schema presence, row counts, and key integrity after deployment."""
@@ -27,7 +51,7 @@ class SmokeTests:
         """Open connection to SQL Server."""
         try:
             self.connection = pyodbc.connect(self.conn_string, timeout=15)
-            print("[OK] Connected to SQL Server")
+            print(f"[OK] Connected to SQL Server (base_schema={self.schema})")
             return True
         except Exception as exc:
             print(f"[FAIL] Database connection failed: {exc}")
@@ -82,17 +106,26 @@ class SmokeTests:
             return False
 
     def run(self) -> bool:
-        """Execute full post-deployment smoke test suite."""
+        """Execute full post-deployment smoke test suite across Bronze, Silver, and Gold."""
         bronze = self._layer_schema("bronze")
         silver = self._layer_schema("silver")
         gold = self._layer_schema("gold")
         checks = [
+            self.check_object_exists(bronze, "brnz_customers"),
+            self.check_object_exists(bronze, "brnz_products"),
             self.check_object_exists(bronze, "brnz_sales_orders"),
+            self.check_object_exists(silver, "slvr_customers"),
+            self.check_object_exists(silver, "slvr_products"),
             self.check_object_exists(silver, "slvr_sales_orders"),
+            self.check_object_exists(gold, "gld_customer_metrics"),
+            self.check_object_exists(gold, "gld_product_performance"),
             self.check_object_exists(gold, "gld_sales_summary"),
+            self.check_min_rows(silver, "slvr_sales_orders", min_rows=1),
             self.check_min_rows(gold, "gld_sales_summary", min_rows=1),
             self.check_min_rows(gold, "gld_customer_metrics", min_rows=1),
             self.check_min_rows(gold, "gld_product_performance", min_rows=1),
+            self.check_no_nulls(gold, "gld_customer_metrics", "customer_id"),
+            self.check_no_nulls(gold, "gld_product_performance", "product_id"),
             self.check_no_nulls(gold, "gld_sales_summary", "order_date"),
         ]
         passed = sum(1 for c in checks if c)
@@ -108,16 +141,40 @@ class SmokeTests:
 def main() -> int:
     """CLI entry point for post-deployment smoke tests."""
     parser = argparse.ArgumentParser(description="Run post-deployment SQL Server smoke tests")
-    parser.add_argument("--server", default=os.environ.get("DBT_SQL_SERVER", "localhost"))
+    parser.add_argument("--target", choices=["dev", "test", "prod"], default="dev")
+    parser.add_argument("--server", default=None)
+    parser.add_argument("--database", default=None)
+    parser.add_argument("--user", default=None)
+    parser.add_argument("--password", default=None)
     parser.add_argument(
-        "--database", default=os.environ.get("DBT_SQL_DATABASE", "AdventureWorks2014")
+        "--schema", default=None, help="Base schema prefix (dbo, test_dbo, prod_dbo)"
     )
-    parser.add_argument("--user", default=os.environ.get("DBT_SQL_USER", "imrandbtnew"))
-    parser.add_argument("--password", default=os.environ.get("DBT_SQL_PASSWORD", "Imran@12345"))
-    parser.add_argument("--schema", default="dbo", help="Base schema prefix (e.g., dbo, prod_dbo)")
     args = parser.parse_args()
 
-    runner = SmokeTests(args.server, args.database, args.user, args.password, args.schema)
+    cfg = TARGET_DEFAULTS[args.target]
+    server = (
+        args.server
+        or os.environ.get(cfg["server_env"])
+        or os.environ.get("DBT_SQL_SERVER", "localhost")
+    )
+    database = (
+        args.database
+        or os.environ.get(cfg["database_env"])
+        or os.environ.get("DBT_SQL_DATABASE", "AdventureWorks2014")
+    )
+    user = (
+        args.user
+        or os.environ.get(cfg["user_env"])
+        or os.environ.get("DBT_SQL_USER", "imrandbtnew")
+    )
+    password = (
+        args.password
+        or os.environ.get(cfg["password_env"])
+        or os.environ.get("DBT_SQL_PASSWORD", "Imran@12345")
+    )
+    schema = args.schema or cfg["schema"]
+
+    runner = SmokeTests(server, database, user, password, schema)
     if not runner.connect():
         return 1
 
