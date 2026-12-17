@@ -49,7 +49,7 @@ def on_task_failure(context: dict) -> None:
         f"logical_date={execution_date} error={exception} log={log_url}"
     )
     logger.error(message)
-    _post_webhook({"text": message})
+    _post_webhook({"text": message, "content": message})
 
 
 def on_pipeline_success(context: dict) -> None:
@@ -62,7 +62,7 @@ def on_pipeline_success(context: dict) -> None:
         f"logical_date={execution_date} target={DBT_TARGET}"
     )
     logger.info(message)
-    _post_webhook({"text": message})
+    _post_webhook({"text": message, "content": message})
 
 
 default_args = {
@@ -103,7 +103,8 @@ with DAG(
 ) as dag:
     dbt_cmd_prefix = (
         f"cd {DBT_PROJECT_DIR} && "
-        "export DBT_PACKAGES_INSTALL_PATH=/tmp/dbt_packages "
+        "mkdir -p /home/airflow/dbt_packages /tmp/dbt_target /tmp/dbt_logs && "
+        "export DBT_PACKAGES_INSTALL_PATH=/home/airflow/dbt_packages "
         "DBT_TARGET_PATH=/tmp/dbt_target "
         "DBT_LOG_PATH=/tmp/dbt_logs && "
         "dbt --no-use-colors"
