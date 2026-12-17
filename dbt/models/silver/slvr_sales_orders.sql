@@ -1,6 +1,10 @@
 {{
     config(
-        materialized='table'
+        materialized='table',
+        post_hook=[
+            "IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'idx_slvr_sales_orders_customer' AND object_id = OBJECT_ID('{{ this }}')) CREATE NONCLUSTERED INDEX idx_slvr_sales_orders_customer ON {{ this }} (customer_id) INCLUDE (sales_order_id, order_date, line_total, order_qty, has_discount)",
+            "IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'idx_slvr_sales_orders_product' AND object_id = OBJECT_ID('{{ this }}')) CREATE NONCLUSTERED INDEX idx_slvr_sales_orders_product ON {{ this }} (product_id) INCLUDE (sales_order_id, order_qty, line_total, unit_price)"
+        ]
     )
 }}
 
