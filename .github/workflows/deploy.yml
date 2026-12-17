@@ -51,47 +51,99 @@ jobs:
         with:
           python-version: '3.11'
 
-      - name: Install system and DBT dependencies
+      - name: Install Microsoft ODBC Driver 17, mssql-tools, and DBT
         run: |
-          sudo apt-get update && sudo apt-get install -y --no-install-recommends unixodbc
+          curl -fsSL https://packages.microsoft.com/keys/microsoft.asc | sudo gpg --batch --yes --dearmor -o /usr/share/keyrings/microsoft-prod.gpg
+          curl -fsSL https://packages.microsoft.com/config/ubuntu/24.04/prod.list | sudo tee /etc/apt/sources.list.d/mssql-release.list
+          sudo apt-get update
+          sudo ACCEPT_EULA=Y apt-get install -y --no-install-recommends msodbcsql17 mssql-tools unixodbc-dev
+          echo "/opt/mssql-tools/bin" >> "$GITHUB_PATH"
           pip install dbt-core==1.8.7 dbt-sqlserver==1.8.7 pyodbc
 
-      - name: Pre-deployment validation (DBT deps & parse)
+      - name: Check SQL Server mode
+        id: sql_mode
+        env:
+          DBT_SQL_SERVER: ${{ secrets.DBT_SQL_SERVER }}
+          TEST_SQL_SERVER: ${{ secrets.TEST_SQL_SERVER }}
+          PROD_SQL_SERVER: ${{ secrets.PROD_SQL_SERVER }}
         run: |
-          cd dbt
-          dbt deps --profiles-dir . --target "${{ steps.env.outputs.target }}"
-          dbt parse --profiles-dir . --target "${{ steps.env.outputs.target }}"
+          TARGET="${{ steps.env.outputs.target }}"
+          REMOTE=""
+          if [ "$TARGET" = "prod" ] && [ -n "${PROD_SQL_SERVER:-}" ]; then
+            REMOTE="$PROD_SQL_SERVER"
+          elif [ "$TARGET" = "test" ] && [ -n "${TEST_SQL_SERVER:-}" ]; then
+            REMOTE="$TEST_SQL_SERVER"
+          elif [ -n "${DBT_SQL_SERVER:-}" ]; then
+            REMOTE="$DBT_SQL_SERVER"
+          fi
 
-      - name: Deploy and run smoke tests (when remote SQL Server secret is configured)
-        id: deploy_exec
+          if [ -n "$REMOTE" ]; then
+            echo "use_local=false" >> "$GITHUB_OUTPUT"
+            echo "mode=remote-server" >> "$GITHUB_OUTPUT"
+          else
+            echo "use_local=true" >> "$GITHUB_OUTPUT"
+            echo "mode=ci-container" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Cache AdventureWorks2014 backup
+        if: steps.sql_mode.outputs.use_local == 'true'
+        uses: actions/cache@v4
+        with:
+          path: /tmp/aw_backup
+          key: adventureworks2014-bak-v1
+
+      - name: Start SQL Server container for deployment verification
+        if: steps.sql_mode.outputs.use_local == 'true'
+        run: |
+          mkdir -p /tmp/aw_backup
+          if [ ! -f /tmp/aw_backup/AdventureWorks2014.bak ]; then
+            curl -fsSL -o /tmp/aw_backup/AdventureWorks2014.bak \
+              https://github.com/Microsoft/sql-server-samples/releases/download/adventureworks/AdventureWorks2014.bak
+          fi
+
+          docker run -d --name deploy-sqlserver \
+            -e ACCEPT_EULA=Y \
+            -e SA_PASSWORD="YourStrong@Passw0rd" \
+            -e MSSQL_PID=Express \
+            -p 1433:1433 \
+            -v /tmp/aw_backup:/var/opt/mssql/backup \
+            mcr.microsoft.com/mssql/server:2019-latest
+
+          for i in $(seq 1 30); do
+            if /opt/mssql-tools/bin/sqlcmd -S localhost -U sa -P "YourStrong@Passw0rd" -Q "SELECT 1" >/dev/null 2>&1; then
+              echo "SQL Server is ready (attempt $i)"
+              break
+            fi
+            echo "Waiting for SQL Server ($i/30)..."
+            sleep 2
+          done
+
+          /opt/mssql-tools/bin/sqlcmd -S localhost -U sa -P "YourStrong@Passw0rd" -Q \
+            "RESTORE DATABASE AdventureWorks2014 FROM DISK = '/var/opt/mssql/backup/AdventureWorks2014.bak' WITH MOVE 'AdventureWorks2014_Data' TO '/var/opt/mssql/data/AdventureWorks2014.mdf', MOVE 'AdventureWorks2014_Log' TO '/var/opt/mssql/data/AdventureWorks2014_log.ldf';"
+
+          /opt/mssql-tools/bin/sqlcmd -S localhost -U sa -P "YourStrong@Passw0rd" -Q \
+            "CREATE LOGIN imrandbtnew WITH PASSWORD = 'Imran@12345'; USE AdventureWorks2014; CREATE USER imrandbtnew FOR LOGIN imrandbtnew; ALTER ROLE db_owner ADD MEMBER imrandbtnew;"
+
+      - name: Deploy DBT models and run post-deploy smoke tests
         env:
           TARGET: ${{ steps.env.outputs.target }}
           ENVIRONMENT: ${{ steps.env.outputs.environment }}
-          DBT_SQL_SERVER: ${{ secrets.DBT_SQL_SERVER }}
-          DBT_SQL_USER: ${{ secrets.DBT_SQL_USER }}
-          DBT_SQL_PASSWORD: ${{ secrets.DBT_SQL_PASSWORD }}
-          TEST_SQL_SERVER: ${{ secrets.TEST_SQL_SERVER }}
-          TEST_SQL_USER: ${{ secrets.TEST_SQL_USER }}
-          TEST_SQL_PASSWORD: ${{ secrets.TEST_SQL_PASSWORD }}
-          PROD_SQL_SERVER: ${{ secrets.PROD_SQL_SERVER }}
-          PROD_SQL_USER: ${{ secrets.PROD_SQL_USER }}
-          PROD_SQL_PASSWORD: ${{ secrets.PROD_SQL_PASSWORD }}
+          DBT_SQL_SERVER: ${{ secrets.DBT_SQL_SERVER || 'localhost' }}
+          DBT_SQL_USER: ${{ secrets.DBT_SQL_USER || 'imrandbtnew' }}
+          DBT_SQL_PASSWORD: ${{ secrets.DBT_SQL_PASSWORD || 'Imran@12345' }}
+          TEST_SQL_SERVER: ${{ secrets.TEST_SQL_SERVER || secrets.DBT_SQL_SERVER || 'localhost' }}
+          TEST_SQL_USER: ${{ secrets.TEST_SQL_USER || secrets.DBT_SQL_USER || 'imrandbtnew' }}
+          TEST_SQL_PASSWORD: ${{ secrets.TEST_SQL_PASSWORD || secrets.DBT_SQL_PASSWORD || 'Imran@12345' }}
+          PROD_SQL_SERVER: ${{ secrets.PROD_SQL_SERVER || secrets.DBT_SQL_SERVER || 'localhost' }}
+          PROD_SQL_USER: ${{ secrets.PROD_SQL_USER || secrets.DBT_SQL_USER || 'imrandbtnew' }}
+          PROD_SQL_PASSWORD: ${{ secrets.PROD_SQL_PASSWORD || secrets.DBT_SQL_PASSWORD || 'Imran@12345' }}
         run: |
-          if [ -n "${DBT_SQL_SERVER:-}" ] || [ -n "${TEST_SQL_SERVER:-}" ] || [ -n "${PROD_SQL_SERVER:-}" ]; then
-            chmod +x scripts/deploy.sh scripts/rollback.sh scripts/smoke_tests.py
-            ./scripts/deploy.sh "$ENVIRONMENT" "$TARGET"
-            python scripts/smoke_tests.py --server "${PROD_SQL_SERVER:-${TEST_SQL_SERVER:-$DBT_SQL_SERVER}}"
-            echo "mode=live" >> "$GITHUB_OUTPUT"
-          else
-            echo "No remote SQL Server secret configured; running offline artifact deployment & docs generation."
-            cd dbt
-            dbt docs generate --empty-catalog --no-compile --profiles-dir . --target "$TARGET"
-            mkdir -p ../logs
-            echo "[$(date -u)] Offline deployment validation passed for environment=$ENVIRONMENT target=$TARGET" > "../logs/deploy_${TARGET}.log"
-            echo "mode=offline-validated" >> "$GITHUB_OUTPUT"
-          fi
+          chmod +x scripts/deploy.sh scripts/rollback.sh scripts/smoke_tests.py
+          [ -f scripts/db_state.py ] && chmod +x scripts/db_state.py
+          ./scripts/deploy.sh "$ENVIRONMENT" "$TARGET"
+          python3 scripts/smoke_tests.py --target "$TARGET"
 
-      - name: Upload deployment logs and artifacts
+      - name: Upload deployment logs, history, and DBT docs artifacts
         if: always()
         uses: actions/upload-artifact@v4
         with:
@@ -108,9 +160,16 @@ jobs:
             echo "## Deployment Summary"
             echo "- **Environment:** \`${{ steps.env.outputs.environment }}\`"
             echo "- **DBT Target:** \`${{ steps.env.outputs.target }}\`"
-            echo "- **Execution Mode:** \`${{ steps.deploy_exec.outputs.mode }}\`"
+            echo "- **Execution Mode:** \`${{ steps.sql_mode.outputs.mode }}\`"
             echo "- **Status:** \`${{ job.status }}\`"
             echo "- **Commit:** \`${{ github.sha }}\`"
+            if [ -f logs/deployment_history.csv ]; then
+              echo ""
+              echo "### Deployment History"
+              echo '```'
+              cat logs/deployment_history.csv
+              echo '```'
+            fi
           } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Notify Slack (optional)
@@ -119,5 +178,5 @@ jobs:
           SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
         run: |
           curl -s -X POST -H 'Content-type: application/json' \
-            --data "{\"text\":\"Deploy to *${{ steps.env.outputs.environment }}* (\`${{ steps.env.outputs.target }}\`): *${{ job.status }}*\"}" \
+            --data "{\"text\":\"Deploy to *${{ steps.env.outputs.environment }}* (\`${{ steps.env.outputs.target }}\`): *${{ job.status }}* (${{ steps.sql_mode.outputs.mode }})\"}" \
             "$SLACK_WEBHOOK_URL"
