@@ -2,7 +2,7 @@ name: DBT CI Pipeline
 
 on:
   push:
-    branches: [main, develop, 'feature/**']
+    branches: [main, develop, 'feature/**', 'feat/**']
   pull_request:
     branches: [main, develop]
 
@@ -21,8 +21,9 @@ jobs:
           PR_TITLE: ${{ github.event.pull_request.title }}
         run: |
           echo "Checking PR title: $PR_TITLE"
-          if ! echo "$PR_TITLE" | grep -qE '^(feat|fix|chore|docs|test|refactor|ci|build|perf|style)(\([a-zA-Z0-9_-]+\))?: .+'; then
-            echo "::warning::PR title does not follow Conventional Commits (e.g., 'feat(dbt): add silver model')"
+          if ! echo "$PR_TITLE" | grep -qE '^(feat|fix|chore|docs|test|refactor|ci|build|perf|style|release)(\([a-zA-Z0-9_-]+\))?: .+'; then
+            echo "ERROR: PR title must follow Conventional Commits (e.g., 'feat(dbt): add silver model')"
+            exit 1
           fi
 
       - name: Check for merge conflict markers
@@ -58,7 +59,7 @@ jobs:
         run: pip install flake8 black
 
       - name: Syntax check Python files
-        run: python -m py_compile airflow/dags/dbt_dag.py scripts/smoke_tests.py
+        run: python -m py_compile airflow/dags/dbt_dag.py scripts/*.py
 
       - name: Lint with flake8
         run: flake8 airflow/dags scripts --config=.flake8 --count --show-source --statistics
@@ -101,40 +102,92 @@ jobs:
         with:
           python-version: '3.11'
 
-      - name: Install unixodbc and DBT
+      - name: Install Microsoft ODBC Driver 17, mssql-tools, and DBT
         run: |
+          curl -fsSL https://packages.microsoft.com/keys/microsoft.asc | sudo gpg --dearmor -o /usr/share/keyrings/microsoft-prod.gpg
+          curl -fsSL https://packages.microsoft.com/config/ubuntu/24.04/prod.list | sudo tee /etc/apt/sources.list.d/mssql-release.list
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends unixodbc
-          pip install dbt-core==1.8.7 dbt-sqlserver==1.8.7
+          sudo ACCEPT_EULA=Y apt-get install -y --no-install-recommends msodbcsql17 mssql-tools unixodbc-dev
+          echo "/opt/mssql-tools/bin" >> "$GITHUB_PATH"
+          pip install dbt-core==1.8.7 dbt-sqlserver==1.8.7 pyodbc
 
-      - name: Install DBT dependencies
+      - name: Cache AdventureWorks2014 backup
+        if: env.REMOTE_SQL_SERVER == ''
+        env:
+          REMOTE_SQL_SERVER: ${{ secrets.DBT_SQL_SERVER }}
+        uses: actions/cache@v4
+        with:
+          path: /tmp/aw_backup
+          key: adventureworks2014-bak-v1
+
+      - name: Start SQL Server & restore AdventureWorks2014 (when remote secret not set)
+        if: env.REMOTE_SQL_SERVER == ''
+        env:
+          REMOTE_SQL_SERVER: ${{ secrets.DBT_SQL_SERVER }}
+        run: |
+          mkdir -p /tmp/aw_backup
+          if [ ! -f /tmp/aw_backup/AdventureWorks2014.bak ]; then
+            curl -fsSL -o /tmp/aw_backup/AdventureWorks2014.bak \
+              https://github.com/Microsoft/sql-server-samples/releases/download/adventureworks/AdventureWorks2014.bak
+          fi
+
+          docker run -d --name ci-sqlserver \
+            -e ACCEPT_EULA=Y \
+            -e SA_PASSWORD="YourStrong@Passw0rd" \
+            -e MSSQL_PID=Express \
+            -p 1433:1433 \
+            -v /tmp/aw_backup:/var/opt/mssql/backup \
+            mcr.microsoft.com/mssql/server:2019-latest
+
+          for i in $(seq 1 30); do
+            if /opt/mssql-tools/bin/sqlcmd -S localhost -U sa -P "YourStrong@Passw0rd" -Q "SELECT 1" >/dev/null 2>&1; then
+              echo "SQL Server is ready (attempt $i)"
+              break
+            fi
+            echo "Waiting for SQL Server ($i/30)..."
+            sleep 2
+          done
+
+          /opt/mssql-tools/bin/sqlcmd -S localhost -U sa -P "YourStrong@Passw0rd" -Q \
+            "RESTORE DATABASE AdventureWorks2014 FROM DISK = '/var/opt/mssql/backup/AdventureWorks2014.bak' WITH MOVE 'AdventureWorks2014_Data' TO '/var/opt/mssql/data/AdventureWorks2014.mdf', MOVE 'AdventureWorks2014_Log' TO '/var/opt/mssql/data/AdventureWorks2014_log.ldf';"
+
+          /opt/mssql-tools/bin/sqlcmd -S localhost -U sa -P "YourStrong@Passw0rd" -Q \
+            "CREATE LOGIN imrandbtnew WITH PASSWORD = 'Imran@12345'; USE AdventureWorks2014; CREATE USER imrandbtnew FOR LOGIN imrandbtnew; ALTER ROLE db_owner ADD MEMBER imrandbtnew;"
+
+      - name: Install DBT dependencies and validate project
+        env:
+          DBT_SQL_SERVER: ${{ secrets.DBT_SQL_SERVER || 'localhost' }}
+          DBT_SQL_USER: ${{ secrets.DBT_SQL_USER || 'imrandbtnew' }}
+          DBT_SQL_PASSWORD: ${{ secrets.DBT_SQL_PASSWORD || 'Imran@12345' }}
         run: |
           cd dbt
           dbt deps --profiles-dir .
-
-      - name: Parse and validate DBT project offline
-        run: |
-          cd dbt
           dbt parse --profiles-dir . --target dev
-
-      - name: Compile and test DBT models (when SQL Server secret is configured)
-        if: env.DBT_SQL_SERVER != ''
-        env:
-          DBT_SQL_SERVER: ${{ secrets.DBT_SQL_SERVER }}
-          DBT_SQL_USER: ${{ secrets.DBT_SQL_USER }}
-          DBT_SQL_PASSWORD: ${{ secrets.DBT_SQL_PASSWORD }}
-        run: |
-          cd dbt
+          dbt source freshness --profiles-dir . --target dev
           dbt compile --profiles-dir . --target dev
           dbt run --profiles-dir . --target dev
           dbt test --profiles-dir . --target dev
+          dbt docs generate --profiles-dir . --target dev
 
-      - name: Generate DBT documentation
+      - name: Publish CI summary
+        if: always()
+        env:
+          REMOTE_SQL_SERVER: ${{ secrets.DBT_SQL_SERVER }}
         run: |
-          cd dbt
-          dbt docs generate --empty-catalog --no-compile --profiles-dir . --target dev
+          if [ -n "${REMOTE_SQL_SERVER:-}" ]; then
+            SQL_MODE="remote-secret"
+          else
+            SQL_MODE="ephemeral-container"
+          fi
+          {
+            echo "## DBT CI Summary"
+            echo "- **SQL Server Mode:** \`$SQL_MODE\`"
+            echo "- **Checks Executed:** \`dbt deps\`, \`dbt parse\`, \`dbt source freshness\`, \`dbt compile\`, \`dbt run\`, \`dbt test\`, \`dbt docs generate\`"
+            echo "- **Status:** \`${{ job.status }}\`"
+          } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload DBT compiled and docs artifacts
+        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: dbt-ci-artifacts
