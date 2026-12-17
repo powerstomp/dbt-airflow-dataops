@@ -1,5 +1,7 @@
 # System Architecture & Data Lineage
 
+![Architecture Diagram](architecture_diagram.svg)
+
 ## 1. Container & Network Topology
 
 All services run inside the isolated Docker bridge network `dbt_airflow_network`:
