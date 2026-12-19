@@ -32,5 +32,3 @@ fi
 
 /opt/mssql-tools/bin/sqlcmd -S localhost -U sa -P "$SA_PASSWORD" -Q \
     "RESTORE DATABASE AdventureWorks2014 FROM DISK = '$BAK_FILE' WITH MOVE 'AdventureWorks2014_Data' TO '/var/opt/mssql/data/AdventureWorks2014.mdf', MOVE 'AdventureWorks2014_Log' TO '/var/opt/mssql/data/AdventureWorks2014_log.ldf';"
-
-rm -f "$BAK_FILE"
