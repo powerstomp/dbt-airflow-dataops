@@ -6,6 +6,9 @@ on:
   pull_request:
     branches: [main, develop]
 
+permissions:
+  contents: read
+
 jobs:
   pr-validation:
     name: Pull Request Validation
@@ -43,7 +46,7 @@ jobs:
           fi
 
   lint-python:
-    name: Python Code Quality
+    name: Python Code Quality & Tests
     runs-on: ubuntu-24.04
 
     steps:
@@ -55,17 +58,23 @@ jobs:
         with:
           python-version: '3.11'
 
-      - name: Install Python linters
-        run: pip install flake8 black
+      - name: Install Python linters and pytest
+        run: pip install flake8 black pytest
+
+      - name: Validate Docker Compose config
+        run: docker compose config --quiet
 
       - name: Syntax check Python files
-        run: python -m py_compile airflow/dags/dbt_dag.py scripts/*.py
+        run: python -m py_compile airflow/dags/dbt_dag.py scripts/*.py tests/*.py
 
       - name: Lint with flake8
-        run: flake8 airflow/dags scripts --config=.flake8 --count --show-source --statistics
+        run: flake8 airflow/dags scripts tests --config=.flake8 --count --show-source --statistics
 
       - name: Check formatting with black
-        run: black --check --line-length=100 airflow/dags scripts
+        run: black --check --line-length=100 airflow/dags scripts tests
+
+      - name: Run unit tests
+        run: pytest -v tests/
 
   lint-sql:
     name: Lint SQL Models
@@ -177,7 +186,7 @@ jobs:
           if [ -n "${REMOTE_SQL_SERVER:-}" ]; then
             SQL_MODE="remote-secret"
           else
-            SQL_MODE="ephemeral-container"
+            SQL_MODE="ci-sandbox"
           fi
           {
             echo "## DBT CI Summary"
