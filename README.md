@@ -42,3 +42,13 @@ docker compose exec -d dbt dbt docs serve --profiles-dir . --port 8081 --host 0.
 * [Testing & Freshness Strategy](docs/TESTING_STRATEGY.md)
 * [Query Performance Benchmarks](docs/PERFORMANCE_BENCHMARKS.md)
 * [Deployment Runbook](docs/DEPLOYMENT_RUNBOOK.md)
+* [Troubleshooting Guide](TROUBLESHOOTING.md)
+
+## Team
+
+| Student ID | Member | Role |
+| :--- | :--- | :--- |
+| `23127014` | Nguyễn Tường Huy | Orchestration, CI/CD & Optimization |
+| `23127021` | Bùi Thế Anh | Data Models, Testing & Docs |
+
+*AI disclosure: AI coding assistants used for implementation, analysis, and testing; all changes reviewed and verified live.*
