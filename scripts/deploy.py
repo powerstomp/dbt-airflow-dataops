@@ -90,6 +90,18 @@ def layer_schema(base_schema: str, layer: str) -> str:
     return validate_identifier(f"{base_schema}_{layer}")
 
 
+def resolve_database(target: str) -> str:
+    """Resolve SQL Server database name for a target without requiring credentials."""
+    if target not in TARGET_CONFIG:
+        raise ValueError(f"Unsupported target: {target!r}")
+    cfg = TARGET_CONFIG[target]
+    return (
+        os.environ.get(cfg["database_env"])
+        or os.environ.get("DBT_SQL_DATABASE")
+        or "AdventureWorks2014"
+    )
+
+
 def resolve_connection_params(target: str) -> dict:
     """Resolve SQL Server connection parameters; fail fast if prod password is missing."""
     if target not in TARGET_CONFIG:
@@ -97,11 +109,7 @@ def resolve_connection_params(target: str) -> dict:
     cfg = TARGET_CONFIG[target]
 
     server = os.environ.get(cfg["server_env"]) or os.environ.get("DBT_SQL_SERVER") or "localhost"
-    database = (
-        os.environ.get(cfg["database_env"])
-        or os.environ.get("DBT_SQL_DATABASE")
-        or "AdventureWorks2014"
-    )
+    database = resolve_database(target)
     user = os.environ.get(cfg["user_env"]) or os.environ.get("DBT_SQL_USER") or "imrandbtnew"
     password = os.environ.get(cfg["password_env"]) or os.environ.get("DBT_SQL_PASSWORD")
 
@@ -153,6 +161,22 @@ def _ensure_schema(cursor, schema: str) -> None:
         f"EXEC('CREATE SCHEMA [{safe}]')",
         (safe,),
     )
+
+
+def _fetch_cci_name(cursor, schema: str, table: str) -> Optional[str]:
+    """Return the Clustered Columnstore Index name if the table uses one."""
+    cursor.execute(
+        """
+        SELECT i.name
+        FROM sys.indexes i
+        JOIN sys.tables t ON i.object_id = t.object_id
+        JOIN sys.schemas s ON t.schema_id = s.schema_id
+        WHERE s.name = ? AND t.name = ? AND i.type = 5
+        """,
+        (schema, table),
+    )
+    row = cursor.fetchone()
+    return validate_identifier(row[0]) if row and row[0] else None
 
 
 def _fetch_nonclustered_index_ddls(cursor, schema: str, table: str) -> list:
@@ -249,6 +273,7 @@ def backup_state(target: str, backup_dir: Path, timestamp: str) -> dict:
             )
             cursor.execute(f"SELECT COUNT(*) FROM [{backup_schema}].[{bkp_table}]")
             row_count = cursor.fetchone()[0]
+            cci_name = _fetch_cci_name(cursor, src_schema, table)
             indexes = _fetch_nonclustered_index_ddls(cursor, src_schema, table)
             manifest["tables"].append(
                 {
@@ -257,12 +282,15 @@ def backup_state(target: str, backup_dir: Path, timestamp: str) -> dict:
                     "table": table,
                     "backup_table": bkp_table,
                     "rows": row_count,
+                    "has_cci": cci_name is not None,
+                    "cci_name": cci_name,
                     "indexes": indexes,
                 }
             )
+            storage = "CCI" if cci_name else "heap"
             print(
                 f"[BACKUP] {src_schema}.{table} -> {backup_schema}.{bkp_table} "
-                f"({row_count} rows, {len(indexes)} indexes)"
+                f"({row_count} rows, {storage}, {len(indexes)} indexes)"
             )
     finally:
         conn.close()
@@ -292,19 +320,24 @@ def rewrite_view_ddl(schema: str, view: str, definition: str) -> str:
     return f"CREATE OR ALTER VIEW [{safe_schema}].[{safe_view}] AS {body}"
 
 
-def restore_state(target: str, backup_dir: Path) -> None:
-    """Restore dbt/target artifacts, Bronze views, Silver/Gold tables, and indexes."""
+def _restore_target_dir(backup_dir: Path) -> None:
+    """Restore backed-up dbt/target artifacts after database state is safely committed."""
     target_backup = backup_dir / "target"
-    if target_backup.is_dir():
-        dbt_target = DBT_DIR / "target"
-        if dbt_target.exists():
-            shutil.rmtree(dbt_target)
-        shutil.copytree(target_backup, dbt_target)
-        print(f"[RESTORE] Restored dbt/target from {target_backup}")
+    if not target_backup.is_dir():
+        return
+    dbt_target = DBT_DIR / "target"
+    if dbt_target.exists():
+        shutil.rmtree(dbt_target)
+    shutil.copytree(target_backup, dbt_target)
+    print(f"[RESTORE] Restored dbt/target from {target_backup}")
 
+
+def restore_state(target: str, backup_dir: Path) -> None:
+    """Restore Bronze views, Silver/Gold tables (with CCI + indexes), then dbt/target."""
     manifest_path = backup_dir / "db_manifest.json"
     if not manifest_path.is_file():
         print(f"[WARN] No SQL backup manifest at {manifest_path}; skipping DB restore.")
+        _restore_target_dir(backup_dir)
         return
 
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
@@ -312,6 +345,7 @@ def restore_state(target: str, backup_dir: Path) -> None:
     tables = manifest.get("tables", [])
     if not views and not tables:
         print("[INFO] Backup manifest contains 0 pre-existing objects; nothing to restore.")
+        _restore_target_dir(backup_dir)
         return
 
     params = resolve_connection_params(target)
@@ -348,11 +382,18 @@ def restore_state(target: str, backup_dir: Path) -> None:
             cursor.execute(
                 f"EXEC sp_rename '[{dst_schema}].[{staging_table}]', '{dst_table}', 'OBJECT'"
             )
+            if entry.get("has_cci"):
+                cci_name = validate_identifier(entry.get("cci_name") or f"cci_{dst_table}")
+                cursor.execute(
+                    f"CREATE CLUSTERED COLUMNSTORE INDEX [{cci_name}] "
+                    f"ON [{dst_schema}].[{dst_table}]"
+                )
             for idx_ddl in entry.get("indexes", []):
                 cursor.execute(idx_ddl)
+            storage = "CCI" if entry.get("has_cci") else "heap"
             print(
                 f"[RESTORE] {backup_schema}.{bkp_table} -> {dst_schema}.{dst_table} "
-                f"({len(entry.get('indexes', []))} indexes)"
+                f"({storage}, {len(entry.get('indexes', []))} indexes)"
             )
 
         conn.commit()
@@ -361,6 +402,9 @@ def restore_state(target: str, backup_dir: Path) -> None:
         raise
     finally:
         conn.close()
+
+    # Restore local dbt/target artifacts only after the DB transaction commits.
+    _restore_target_dir(backup_dir)
 
 
 def run_smoke_tests(target: str) -> bool:
@@ -476,16 +520,17 @@ def record_deploy(
         print(f"[WARN] Could not persist deployment history to SQL Server: {exc}")
 
 
-def _run_dbt(args: list) -> None:
+def _run_dbt(args: list, env_overrides: Optional[dict] = None) -> None:
     cmd = ["dbt", "--no-use-colors", *args, "--profiles-dir", "."]
+    env = {**os.environ, **(env_overrides or {})}
     print(f"[DBT] {' '.join(cmd)}", flush=True)
-    subprocess.run(cmd, cwd=DBT_DIR, check=True)
+    subprocess.run(cmd, cwd=DBT_DIR, env=env, check=True)
 
 
 def execute_deploy(
     environment: str,
     target: str,
-    dbt_runner: Callable[[list], None] = _run_dbt,
+    dbt_runner: Optional[Callable[[list], None]] = None,
     backup_fn: Callable[[str, Path, str], dict] = backup_state,
     restore_fn: Callable[[str, Path], None] = restore_state,
     smoke_fn: Callable[[str], bool] = run_smoke_tests,
@@ -497,8 +542,13 @@ def execute_deploy(
     backup_dir = ROOT_DIR / "backups" / f"{environment}_{timestamp}"
     backup_dir.mkdir(parents=True, exist_ok=True)
     backup_taken = False
+    target_db = resolve_database(target)
+    run_dbt = dbt_runner or (lambda args: _run_dbt(args, {"DBT_SQL_DATABASE": target_db}))
 
-    print(f"[DEPLOY] Starting | environment={environment} target={target} backup={backup_dir}")
+    print(
+        f"[DEPLOY] Starting | environment={environment} target={target} "
+        f"database={target_db} backup={backup_dir}"
+    )
 
     # Save previous dbt/target artifacts before compile overwrites them.
     dbt_target = DBT_DIR / "target"
@@ -506,20 +556,20 @@ def execute_deploy(
         shutil.copytree(dbt_target, backup_dir / "target")
 
     try:
-        dbt_runner(["deps"])
-        dbt_runner(["source", "freshness", "--target", target])
-        dbt_runner(["compile", "--target", target])
+        run_dbt(["deps"])
+        run_dbt(["source", "freshness", "--target", target])
+        run_dbt(["compile", "--target", target])
 
-        backup_fn(target, backup_dir, timestamp)
-        backup_taken = True
+        manifest = backup_fn(target, backup_dir, timestamp) or {}
+        backup_taken = bool(manifest.get("views") or manifest.get("tables"))
 
-        dbt_runner(["run", "--target", target])
-        dbt_runner(["test", "--target", target])
+        run_dbt(["run", "--target", target])
+        run_dbt(["test", "--target", target])
 
         if not smoke_fn(target):
             raise RuntimeError(f"Post-deployment smoke tests failed for target={target}")
 
-        dbt_runner(["docs", "generate", "--target", target])
+        run_dbt(["docs", "generate", "--target", target])
     except Exception as exc:
         duration = time.monotonic() - start
         if backup_taken:
@@ -530,8 +580,8 @@ def execute_deploy(
                 print(f"[ERROR] Rollback encountered an error: {rst_exc}")
             history_fn(target, environment, "ROLLED_BACK", duration, f"Auto-rollback: {exc}")
         else:
-            print(f"[ERROR] Pre-backup validation failed: {exc}")
-            history_fn(target, environment, "FAILED", duration, f"Pre-deploy failure: {exc}")
+            print(f"[ERROR] Deployment failed (no pre-existing objects to roll back): {exc}")
+            history_fn(target, environment, "FAILED", duration, f"Deploy failure: {exc}")
         return 1
 
     duration = time.monotonic() - start
@@ -574,10 +624,21 @@ def main() -> int:
                 "dev": "development",
             }[args.target]
         )
-        restore_state(args.target, args.backup_dir)
-        _run_dbt(["deps"])
-        _run_dbt(["test", "--target", args.target])
-        record_deploy(args.target, env_name, "ROLLED_BACK", 0.0, f"Manual: {args.backup_dir}")
+        start = time.monotonic()
+        target_db = resolve_database(args.target)
+        try:
+            restore_state(args.target, args.backup_dir)
+            if not run_smoke_tests(args.target):
+                raise RuntimeError(f"Smoke tests failed after rollback for target={args.target}")
+            _run_dbt(["deps"], {"DBT_SQL_DATABASE": target_db})
+            _run_dbt(["test", "--target", args.target], {"DBT_SQL_DATABASE": target_db})
+        except Exception as exc:
+            duration = time.monotonic() - start
+            record_deploy(args.target, env_name, "FAILED", duration, f"Manual rollback: {exc}")
+            print(f"[ERROR] Manual rollback failed: {exc}")
+            return 1
+        duration = time.monotonic() - start
+        record_deploy(args.target, env_name, "ROLLED_BACK", duration, f"Manual: {args.backup_dir}")
         return 0
     return 1
 

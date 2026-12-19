@@ -29,7 +29,7 @@ All deployments, smoke tests, backups, and rollbacks are executed through the un
    * Runs `python3 scripts/deploy.py deploy --env "$ENVIRONMENT" --target "$TARGET"`, which executes:
      1. Save previous `dbt/target/` artifacts before compilation.
      2. `dbt deps`, `dbt source freshness`, `dbt compile`.
-     3. Timestamped SQL backup (`backup_<target>_<timestamp>`): 6 Bronze view DDLs + 6 Silver/Gold tables + nonclustered index DDLs into `backups/<env>_<timestamp>/db_manifest.json`.
+     3. Timestamped SQL backup (`backup_<target>_<timestamp>`): 6 Bronze view DDLs + 6 Silver/Gold tables + Clustered Columnstore Index metadata + nonclustered index DDLs into `backups/<env>_<timestamp>/db_manifest.json`.
      4. `dbt run` and `dbt test`.
      5. **19 post-deployment smoke checks** (12 objects, 4 row-count checks, 3 primary-key `NULL` checks) **inside the rollback gate**.
      6. `dbt docs generate` and `SUCCESS` history recording.
@@ -46,8 +46,8 @@ DBT_SQL_SERVER=localhost python scripts/deploy.py smoke-test --target dev
 
 ## 3. Rollback Procedure
 
-* **Pre-backup failure** (`deps`, `freshness`, or `compile`): records `FAILED` in history and does not touch database tables or run a bogus restore.
-* **Post-backup failure** (`run`, `test`, `smoke-test`, or `docs generate`): automatically restores pre-compile `dbt/target/`, rewrites/restores Bronze view DDLs (handling SQL Server's stale `__dbt_tmp` header left by `sp_rename`), swaps Silver/Gold tables transactionally via staging table + `sp_rename`, recreates all nonclustered indexes, and records `ROLLED_BACK`.
+* **Pre-backup or empty-state failure** (`deps`, `freshness`, `compile`, or first-ever deploy with zero pre-existing DB objects): records `FAILED` in history and does not run a bogus restore.
+* **Post-backup failure** (`run`, `test`, `smoke-test`, or `docs generate` when prior objects existed): rewrites/restores Bronze view DDLs (handling SQL Server's stale `__dbt_tmp` header left by `sp_rename`), swaps Silver/Gold tables transactionally via staging table + `sp_rename`, recreates Clustered Columnstore Indexes and nonclustered B-tree indexes, restores pre-compile `dbt/target/` **after** the SQL commit succeeds, and records `ROLLED_BACK`.
 
 To perform a manual rollback to a prior timestamped backup:
 ```bash
