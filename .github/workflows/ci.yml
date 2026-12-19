@@ -92,10 +92,10 @@ jobs:
       - name: Install SQLFluff
         run: pip install sqlfluff
 
-      - name: Lint DBT SQL models
+      - name: Lint DBT SQL models and tests
         run: |
           cd dbt
-          sqlfluff lint models/ --config .sqlfluff
+          sqlfluff lint models/ tests/ macros/ --config .sqlfluff
 
   dbt-compile-and-test:
     name: DBT Compile, Test & Docs

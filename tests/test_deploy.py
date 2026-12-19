@@ -125,3 +125,9 @@ def test_execute_deploy_success_only_after_smoke_and_docs(tmp_path, monkeypatch)
         "docs",
         "SUCCESS",
     ]
+
+
+def test_expected_objects_match_medallion_layers():
+    assert len(deploy.MANAGED_VIEWS) == 6
+    assert len(deploy.MANAGED_TABLES) == 6
+    assert len(deploy.EXPECTED_OBJECTS) == 12

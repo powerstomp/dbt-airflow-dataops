@@ -43,8 +43,11 @@ TARGET_CONFIG = {
 
 MANAGED_VIEWS = [
     ("bronze", "brnz_customers"),
+    ("bronze", "brnz_persons"),
     ("bronze", "brnz_products"),
-    ("bronze", "brnz_sales_orders"),
+    ("bronze", "brnz_product_subcategories"),
+    ("bronze", "brnz_sales_order_headers"),
+    ("bronze", "brnz_sales_order_details"),
 ]
 
 MANAGED_TABLES = [

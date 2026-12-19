@@ -29,7 +29,7 @@ models:
           - not_null
           - non_negative_value
       - name: avg_order_value
-        description: Average order line value for customer
+        description: Average order value (total revenue divided by distinct orders)
         tests:
           - not_null
           - non_negative_value
@@ -46,7 +46,7 @@ models:
           - valid_date_sequence:
               earlier_date_column: first_order_date
       - name: orders_with_discount
-        description: Number of discounted order lines for customer
+        description: Count of distinct orders containing at least one discounted line
         tests:
           - non_negative_value
 
@@ -93,7 +93,7 @@ models:
           - not_null
           - non_negative_value
       - name: avg_selling_price
-        description: Average unit selling price
+        description: Quantity-weighted net average selling price (revenue / quantity sold)
         tests:
           - not_null
           - non_negative_value
@@ -142,12 +142,12 @@ models:
         tests:
           - non_negative_value
       - name: online_orders
-        description: Count of online order lines for the day
+        description: Count of distinct online orders for the day
         tests:
           - not_null
           - non_negative_value
       - name: offline_orders
-        description: Count of offline order lines for the day
+        description: Count of distinct offline orders for the day
         tests:
           - not_null
           - non_negative_value
