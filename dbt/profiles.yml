@@ -49,7 +49,7 @@ dbt_airflow_project:
       database: "{{ env_var('PROD_SQL_DATABASE', 'AdventureWorks2014') }}"
       schema: prod_dbo
       user: "{{ env_var('PROD_SQL_USER', env_var('DBT_SQL_USER', 'imrandbtnew')) }}"
-      password: "{{ env_var('PROD_SQL_PASSWORD', env_var('DBT_SQL_PASSWORD', 'Imran@12345')) }}"
+      password: "{{ env_var('PROD_SQL_PASSWORD') }}"
       windows_login: False
       encrypt: False
       trust_cert: True

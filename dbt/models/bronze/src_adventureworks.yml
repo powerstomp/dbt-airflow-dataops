@@ -3,7 +3,7 @@ version: 2
 sources:
   - name: adventureworks
     description: Sales schema tables from AdventureWorks2014 OLTP database
-    database: AdventureWorks2014
+    database: "{{ env_var('DBT_SQL_DATABASE', 'AdventureWorks2014') }}"
     schema: Sales
     loaded_at_field: ModifiedDate
     # AdventureWorks2014 is a static sample snapshot from 2014; warn after 24h to surface
@@ -21,7 +21,7 @@ sources:
 
   - name: adventureworks_production
     description: Production schema tables from AdventureWorks2014 OLTP database
-    database: AdventureWorks2014
+    database: "{{ env_var('DBT_SQL_DATABASE', 'AdventureWorks2014') }}"
     schema: Production
     loaded_at_field: ModifiedDate
     freshness:
@@ -35,7 +35,7 @@ sources:
 
   - name: adventureworks_person
     description: Person schema tables from AdventureWorks2014 OLTP database
-    database: AdventureWorks2014
+    database: "{{ env_var('DBT_SQL_DATABASE', 'AdventureWorks2014') }}"
     schema: Person
     loaded_at_field: ModifiedDate
     freshness:

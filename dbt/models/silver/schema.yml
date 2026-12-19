@@ -176,7 +176,7 @@ models:
           - not_null
           - non_negative_value
       - name: unit_price_discount
-        description: Per-unit discount applied
+        description: Discount rate as a decimal fraction (0.00 to 1.00)
         tests:
           - non_negative_value
       - name: line_total

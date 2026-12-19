@@ -9,11 +9,22 @@
 }}
 
 with customers as (
-    select * from {{ ref('slvr_customers') }}
+    select
+        customer_id,
+        full_name,
+        territory_id
+    from {{ ref('slvr_customers') }}
 ),
 
 sales as (
-    select * from {{ ref('slvr_sales_orders') }}
+    select
+        customer_id,
+        sales_order_id,
+        order_date,
+        order_qty,
+        line_total,
+        has_discount
+    from {{ ref('slvr_sales_orders') }}
 ),
 
 customer_sales as (
@@ -23,15 +34,32 @@ customer_sales as (
         c.territory_id,
         count(distinct s.sales_order_id) as total_orders,
         coalesce(sum(s.line_total), 0) as total_revenue,
-        coalesce(avg(s.line_total), 0) as avg_order_value,
+        coalesce(
+            sum(s.line_total) / nullif(count(distinct s.sales_order_id), 0),
+            0
+        ) as avg_order_value,
         coalesce(sum(s.order_qty), 0) as total_items_purchased,
         min(s.order_date) as first_order_date,
         max(s.order_date) as last_order_date,
-        coalesce(sum(case when s.has_discount = 1 then 1 else 0 end), 0) as orders_with_discount
-    from customers c
-    left join sales s
+        count(distinct case when s.has_discount = 1 then s.sales_order_id end) as orders_with_discount
+    from customers as c
+    left join sales as s
         on c.customer_id = s.customer_id
-    group by c.customer_id, c.full_name, c.territory_id
+    group by
+        c.customer_id,
+        c.full_name,
+        c.territory_id
 )
 
-select * from customer_sales
+select
+    customer_id,
+    full_name,
+    territory_id,
+    total_orders,
+    total_revenue,
+    avg_order_value,
+    total_items_purchased,
+    first_order_date,
+    last_order_date,
+    orders_with_discount
+from customer_sales
