@@ -103,9 +103,9 @@ with DAG(
 ) as dag:
     dbt_cmd_prefix = (
         f"cd {DBT_PROJECT_DIR} && "
-        "mkdir -p /home/airflow/dbt_packages /tmp/dbt_logs && "
+        "mkdir -p /home/airflow/dbt_packages /tmp/dbt_target /tmp/dbt_logs && "
         "export DBT_PACKAGES_INSTALL_PATH=/home/airflow/dbt_packages "
-        f"DBT_TARGET_PATH={DBT_PROJECT_DIR}/target "
+        "DBT_TARGET_PATH=/tmp/dbt_target "
         "DBT_LOG_PATH=/tmp/dbt_logs && "
         "dbt --no-use-colors"
     )
@@ -161,9 +161,18 @@ with DAG(
 
     dbt_docs_generate = BashOperator(
         task_id="dbt_docs_generate",
-        bash_command=f"{dbt_cmd_prefix} docs generate {dbt_flags}",
+        bash_command=(
+            f"{dbt_cmd_prefix} docs generate {dbt_flags} && "
+            f"mkdir -p {DBT_PROJECT_DIR}/target && "
+            "for f in manifest.json catalog.json index.html run_results.json; do "
+            f'rm -f "{DBT_PROJECT_DIR}/target/$f" && '
+            f'cp "/tmp/dbt_target/$f" "{DBT_PROJECT_DIR}/target/$f"; done'
+        ),
         on_success_callback=on_pipeline_success,
-        doc_md="Generate DBT documentation and lineage manifest.",
+        doc_md=(
+            "Generate DBT docs in /tmp/dbt_target (avoiding root-owned bind-mount clashes) "
+            "and publish the served artifacts to /opt/airflow/dbt/target."
+        ),
     )
 
     (

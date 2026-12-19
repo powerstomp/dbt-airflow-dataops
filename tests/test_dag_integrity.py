@@ -95,10 +95,11 @@ def test_dag_structure_and_error_handling():
     assert len(dag.edges) == len(task_ids) - 1
 
 
-def test_dag_avoids_duplicate_tests_and_stale_docs_path():
+def test_dag_avoids_duplicate_tests_and_publishes_docs():
     dag = _load_dag_with_stubs()
     by_id = {t.task_id: t for t in dag.tasks}
 
     assert "--select gold test_type:singular" in by_id["dbt_test_gold"].bash_command
-    assert "/tmp/dbt_target" not in by_id["dbt_docs_generate"].bash_command
+    assert "DBT_TARGET_PATH=/tmp/dbt_target" in by_id["dbt_docs_generate"].bash_command
     assert "/opt/airflow/dbt/target" in by_id["dbt_docs_generate"].bash_command
+    assert "manifest.json" in by_id["dbt_docs_generate"].bash_command
