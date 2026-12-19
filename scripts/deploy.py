@@ -585,7 +585,15 @@ def execute_deploy(
                 restore_fn(target, backup_dir)
             except Exception as rst_exc:
                 print(f"[ERROR] Rollback encountered an error: {rst_exc}")
-            history_fn(target, environment, "ROLLED_BACK", duration, f"Auto-rollback: {exc}")
+                history_fn(
+                    target,
+                    environment,
+                    "ROLLBACK_FAILED",
+                    duration,
+                    f"Auto-rollback failed ({rst_exc}); trigger: {exc}",
+                )
+            else:
+                history_fn(target, environment, "ROLLED_BACK", duration, f"Auto-rollback: {exc}")
         else:
             print(f"[ERROR] Deployment failed (no pre-existing objects to roll back): {exc}")
             history_fn(target, environment, "FAILED", duration, f"Deploy failure: {exc}")
