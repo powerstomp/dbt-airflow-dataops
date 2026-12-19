@@ -178,6 +178,77 @@ jobs:
           dbt test --profiles-dir . --target dev
           dbt docs generate --profiles-dir . --target dev
 
+      - name: Verify live backup/restore, CCI, and index preservation
+        if: env.REMOTE_SQL_SERVER == ''
+        env:
+          REMOTE_SQL_SERVER: ${{ secrets.DBT_SQL_SERVER }}
+          DBT_SQL_SERVER: ${{ secrets.DBT_SQL_SERVER || 'localhost' }}
+          DBT_SQL_USER: ${{ secrets.DBT_SQL_USER || 'imrandbtnew' }}
+          DBT_SQL_PASSWORD: ${{ secrets.DBT_SQL_PASSWORD || 'Imran@12345' }}
+        run: |
+          python3 - <<'PY'
+          import shutil
+          import subprocess
+          import sys
+          import time
+          from pathlib import Path
+
+          sys.path.insert(0, "scripts")
+          import deploy
+
+          backup_dir = Path("backups/ci-restore")
+          shutil.rmtree(backup_dir, ignore_errors=True)
+          timestamp = time.strftime("%Y%m%d_%H%M%S", time.gmtime())
+          manifest = deploy.backup_state("dev", backup_dir, timestamp)
+
+          assert len(manifest["views"]) == 6, manifest["views"]
+          assert len(manifest["tables"]) == 6, manifest["tables"]
+          assert all(t["has_cci"] for t in manifest["tables"]), manifest["tables"]
+          assert sum(len(t["indexes"]) for t in manifest["tables"]) == 6, manifest["tables"]
+
+          params = deploy.resolve_connection_params("dev")
+          conn = deploy.connect_db(params, autocommit=True)
+          try:
+              cursor = conn.cursor()
+              cursor.execute("DROP VIEW [bronze].[brnz_customers]")
+              cursor.execute("DROP TABLE [gold].[gld_product_performance]")
+          finally:
+              conn.close()
+
+          subprocess.run(
+              [
+                  sys.executable,
+                  "scripts/deploy.py",
+                  "rollback",
+                  "--target",
+                  "dev",
+                  "--backup-dir",
+                  str(backup_dir),
+              ],
+              check=True,
+          )
+
+          conn = deploy.connect_db(params, autocommit=True)
+          try:
+              cursor = conn.cursor()
+              for layer, table in deploy.MANAGED_TABLES:
+                  schema = deploy.layer_schema(params["base_schema"], layer)
+                  assert deploy._fetch_cci_name(cursor, schema, table), f"{schema}.{table} missing CCI"
+              restored_indexes = sum(
+                  len(
+                      deploy._fetch_nonclustered_index_ddls(
+                          cursor, deploy.layer_schema(params["base_schema"], layer), table
+                      )
+                  )
+                  for layer, table in deploy.MANAGED_TABLES
+              )
+              assert restored_indexes == 6, restored_indexes
+          finally:
+              conn.close()
+
+          assert deploy.run_smoke_tests("dev")
+          PY
+
       - name: Publish CI summary
         if: always()
         env:
