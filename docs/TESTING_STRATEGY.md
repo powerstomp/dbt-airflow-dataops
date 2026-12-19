@@ -25,10 +25,11 @@
 1. **`assert_gold_revenue_matches_silver.sql`**: Reconciles total revenue across **all three** Gold marts (`gld_sales_summary`, `gld_customer_metrics`, `gld_product_performance`) against `slvr_sales_orders` (`abs(silver_revenue - gold_revenue) <= 0.01`).
 2. **`assert_silver_sales_effective_price_valid.sql`**: Verifies `effective_unit_price` is non-null, `>= 0`, and `line_total <= gross_amount + 0.01` for every order line.
 3. **`assert_silver_discount_rate_valid.sql`**: Verifies `unit_price_discount` (stored as a decimal fraction in AdventureWorks) is non-null and within `[0.0, 1.0]`.
+4. **`assert_gold_sales_channel_totals_match.sql`**: Verifies daily `online_orders + offline_orders = total_orders` in `gld_sales_summary`.
 
 ## 4. Python & DAG Integrity Tests (`tests/`)
 
-* **`tests/test_deploy.py`** (12 tests): Covers SQL identifier allowlisting, target schema isolation, fail-fast `prod` password enforcement, rollback on smoke-test failure, skipping rollback on pre-backup failure, `SUCCESS` ordering after smoke checks, expected 12-object Medallion list, and `__dbt_tmp` view DDL rewriting.
+* **`tests/test_deploy.py`** (16 tests): Covers SQL identifier allowlisting, target schema isolation, per-target database resolution, fail-fast `prod` password enforcement, rollback on smoke-test failure, skipping rollback when zero pre-existing objects exist, `SUCCESS` ordering after smoke checks, expected 12-object Medallion list, `__dbt_tmp` view DDL rewriting, and `dbt/target/` restore ordering after DB commit.
 * **`tests/test_dag_integrity.py`** (2 tests): Stubs Airflow operators so CI validates `dbt_dag.py` syntax, linear dependency order, `retries`, `on_failure_callback`, deduplicated Gold test selector, and shared `/opt/airflow/dbt/target` docs path without needing a full Airflow install in the lint job.
 
 ---

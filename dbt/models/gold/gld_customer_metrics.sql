@@ -2,8 +2,7 @@
     config(
         materialized='table',
         post_hook=[
-            "IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'idx_gld_customer_metrics_customer' AND object_id = OBJECT_ID('{{ this }}')) CREATE UNIQUE NONCLUSTERED INDEX idx_gld_customer_metrics_customer ON {{ this }} (customer_id) INCLUDE (full_name, territory_id, total_orders, total_revenue)",
-            "IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'idx_gld_customer_metrics_territory' AND object_id = OBJECT_ID('{{ this }}')) CREATE NONCLUSTERED INDEX idx_gld_customer_metrics_territory ON {{ this }} (territory_id) INCLUDE (customer_id, total_orders, total_revenue)"
+            "IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'idx_gld_customer_metrics_customer' AND object_id = OBJECT_ID('{{ this }}')) CREATE UNIQUE NONCLUSTERED INDEX idx_gld_customer_metrics_customer ON {{ this }} (customer_id) INCLUDE (full_name, territory_id, total_orders, total_revenue)"
         ]
     )
 }}
