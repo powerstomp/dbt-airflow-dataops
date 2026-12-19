@@ -277,6 +277,21 @@ def backup_state(target: str, backup_dir: Path, timestamp: str) -> dict:
     return manifest
 
 
+def rewrite_view_ddl(schema: str, view: str, definition: str) -> str:
+    """Replace stale __dbt_tmp view header left by SQL Server sp_rename with target name."""
+    safe_schema = validate_identifier(schema)
+    safe_view = validate_identifier(view)
+    match = re.search(
+        r"^\s*create\s+(?:or\s+alter\s+)?view\s+.*?\bas\b\s*",
+        definition,
+        flags=re.IGNORECASE | re.DOTALL,
+    )
+    if not match:
+        raise ValueError(f"Could not parse CREATE VIEW header for {safe_schema}.{safe_view}")
+    body = definition[match.end() :]
+    return f"CREATE OR ALTER VIEW [{safe_schema}].[{safe_view}] AS {body}"
+
+
 def restore_state(target: str, backup_dir: Path) -> None:
     """Restore dbt/target artifacts, Bronze views, Silver/Gold tables, and indexes."""
     target_backup = backup_dir / "target"
@@ -309,10 +324,9 @@ def restore_state(target: str, backup_dir: Path) -> None:
         for entry in views:
             dst_schema = validate_identifier(entry["schema"])
             dst_view = validate_identifier(entry["view"])
-            definition = entry["definition"]
+            view_sql = rewrite_view_ddl(dst_schema, dst_view, entry["definition"])
             _ensure_schema(cursor, dst_schema)
-            cursor.execute(f"DROP VIEW IF EXISTS [{dst_schema}].[{dst_view}]")
-            cursor.execute(definition)
+            cursor.execute(view_sql)
             print(f"[RESTORE] Restored view {dst_schema}.{dst_view}")
 
         for entry in tables:

@@ -131,3 +131,14 @@ def test_expected_objects_match_medallion_layers():
     assert len(deploy.MANAGED_VIEWS) == 6
     assert len(deploy.MANAGED_TABLES) == 6
     assert len(deploy.EXPECTED_OBJECTS) == 12
+
+
+def test_rewrite_view_ddl_replaces_dbt_tmp_header():
+    raw = (
+        '\n create view "test_dbo_bronze"."brnz_customers__dbt_tmp" as '
+        "with s as (select 1 as x) select x from s;"
+    )
+    rewritten = deploy.rewrite_view_ddl("test_dbo_bronze", "brnz_customers", raw)
+    assert rewritten.startswith("CREATE OR ALTER VIEW [test_dbo_bronze].[brnz_customers] AS ")
+    assert "__dbt_tmp" not in rewritten
+    assert "select x from s;" in rewritten
