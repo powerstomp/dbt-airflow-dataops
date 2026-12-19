@@ -10,41 +10,50 @@ Defined in [dbt/profiles.yml](../dbt/profiles.yml) and isolated by [dbt/macros/g
 | `workflow_dispatch` (`test`) | `testing` | `test` | `test_dbo` | `test_dbo_bronze`, `test_dbo_silver`, `test_dbo_gold` |
 | `main` push/merge | `production` | `prod` | `prod_dbo` | `prod_dbo_bronze`, `prod_dbo_silver`, `prod_dbo_gold` |
 
+`prod` requires `PROD_SQL_SERVER` and `PROD_SQL_PASSWORD` (no default fallback credentials or silent sandbox fallback). Source databases are parameterized via `DBT_SQL_DATABASE` in [src_adventureworks.yml](../dbt/models/bronze/src_adventureworks.yml).
+
 ## 2. Deployment Procedure
+
+All deployments, smoke tests, backups, and rollbacks are executed through the unified Python CLI [scripts/deploy.py](../scripts/deploy.py) (cross-platform on Windows PowerShell and Ubuntu CI).
 
 ### Automated (GitHub Actions)
 1. Open a Pull Request into `develop` or `main` using a Conventional Commits title (e.g., `feat(dbt): add gold index`).
 2. Verify all jobs in **DBT CI Pipeline** (`.github/workflows/ci.yml`) pass:
    * `pr-validation` (Conventional Commits title, conflict markers, file size `<= 5MB`)
-   * `lint-python` (`py_compile`, `flake8`, `black --check`)
-   * `lint-sql` (`sqlfluff`)
-   * `dbt-compile-and-test` (`dbt deps`, `parse`, `source freshness`, `compile`, `run`, `test`, `docs generate` against remote SQL Server secrets or an ephemeral SQL Server 2019 AdventureWorks2014 container)
-3. Merge the PR. **Deploy Pipeline** (`.github/workflows/deploy.yml`) runs automatically:
-   * Uses remote environment secrets (`DBT_SQL_SERVER`, `TEST_SQL_SERVER`, `PROD_SQL_SERVER`) when configured, or launches a containerized SQL Server 2019 instance (`ci-container` mode).
-   * Executes [scripts/deploy.sh](../scripts/deploy.sh) (`dbt deps`, `source freshness`, `compile`, SQL & artifact backup, `run`, `test`, `docs generate`, deployment history logging).
-   * Executes [scripts/smoke_tests.py](../scripts/smoke_tests.py) (`--target "$TARGET"`) to validate all 9 Medallion objects, row counts, and primary-key `NULL` checks in target-isolated schemas.
-   * Uploads `dbt/target/` and `logs/` (retained 14 days), publishes a Step Summary with deployment history, and notifies Slack if `SLACK_WEBHOOK_URL` is configured.
+   * `lint-python` (`docker compose config --quiet`, `py_compile`, `flake8`, `black --check`, `pytest`)
+   * `lint-sql` (`sqlfluff lint models/ tests/ macros/`)
+   * `dbt-compile-and-test` (`dbt deps`, `parse`, `source freshness`, `compile`, `run`, `test`, `docs generate` against remote SQL Server secrets or a `ci-sandbox` SQL Server 2019 container)
+3. Merge the PR. **Deploy Pipeline** (`.github/workflows/deploy.yml`) runs with `permissions: contents: read` and a `concurrency:` queue:
+   * Fails immediately if `target == prod` and `PROD_SQL_SERVER` is unset.
+   * Non-prod runs without remote secrets use an explicit `ci-sandbox` SQL Server 2019 container.
+   * Runs `python3 scripts/deploy.py deploy --env "$ENVIRONMENT" --target "$TARGET"`, which executes:
+     1. Save previous `dbt/target/` artifacts before compilation.
+     2. `dbt deps`, `dbt source freshness`, `dbt compile`.
+     3. Timestamped SQL backup (`backup_<target>_<timestamp>`): 6 Bronze view DDLs + 6 Silver/Gold tables + nonclustered index DDLs into `backups/<env>_<timestamp>/db_manifest.json`.
+     4. `dbt run` and `dbt test`.
+     5. **19 post-deployment smoke checks** (12 objects, 4 row-count checks, 3 primary-key `NULL` checks) **inside the rollback gate**.
+     6. `dbt docs generate` and `SUCCESS` history recording.
+   * Uploads `dbt/target/` and `logs/` (14-day retention), publishes a Step Summary, and notifies Slack if `SLACK_WEBHOOK_URL` is configured.
 
 ### Local / Manual Execution
 ```bash
-chmod +x scripts/deploy.sh scripts/rollback.sh scripts/smoke_tests.py scripts/db_state.py
-DBT_SQL_SERVER=localhost ./scripts/deploy.sh development dev
-python3 scripts/smoke_tests.py --target dev --server localhost
+# Deploy
+DBT_SQL_SERVER=localhost python scripts/deploy.py deploy --env development --target dev
+
+# Standalone smoke tests (19 checks)
+DBT_SQL_SERVER=localhost python scripts/deploy.py smoke-test --target dev
 ```
 
 ## 3. Rollback Procedure
 
-Before executing `dbt run`, [scripts/deploy.sh](../scripts/deploy.sh) backs up both:
-1. `dbt/target/` artifacts into `backups/<env>_<timestamp>/target/`
-2. Existing Silver and Gold tables in SQL Server into `backup_<target>` schema via [scripts/db_state.py](../scripts/db_state.py) (`db_manifest.json`)
+* **Pre-backup failure** (`deps`, `freshness`, or `compile`): records `FAILED` in history and does not touch database tables or run a bogus restore.
+* **Post-backup failure** (`run`, `test`, `smoke-test`, or `docs generate`): automatically restores pre-compile `dbt/target/`, rewrites/restores Bronze view DDLs (handling SQL Server's stale `__dbt_tmp` header left by `sp_rename`), swaps Silver/Gold tables transactionally via staging table + `sp_rename`, recreates all nonclustered indexes, and records `ROLLED_BACK`.
 
-If any step in `deploy.sh` fails, the `EXIT` trap automatically restores `dbt/target/`, restores the SQL Server backup tables, and records a `ROLLED_BACK` entry.
-
-To perform a manual rollback to a previous backup:
+To perform a manual rollback to a prior timestamped backup:
 ```bash
-./scripts/rollback.sh dev backups/development_20261217_003307
+python scripts/deploy.py rollback --target dev --backup-dir backups/development_20261219_020828
 ```
-Or revert the offending commit on Git:
+Or revert the offending commit in Git:
 ```bash
 git revert <bad-commit-sha>
 git push origin main
@@ -52,7 +61,7 @@ git push origin main
 
 ## 4. Monitoring, History & Verification
 
-* **Deployment History & Success Rate:** Every deployment and rollback is recorded in SQL Server (`dbo.dataops_deployment_history`) and `logs/deployment_history.csv`, with cumulative target success rates printed in logs and GitHub Actions Step Summaries.
-* **GitHub Actions:** Check the **Actions** tab and README badges for workflow pass/fail history and downloadable logs/docs artifacts.
-* **Airflow UI (`http://localhost:8080`):** Monitor `dbt_transform` DAG runs, Grid/Graph views, and task logs. Set `AIRFLOW_ALERT_WEBHOOK_URL` in `.env` or container environment variables to forward task failure/success alerts to Slack/Discord/Teams.
-* **Smoke Tests:** Run `python3 scripts/smoke_tests.py --target <dev|test|prod>` after any manual deployment to confirm all 16 post-deploy checks pass.
+* **Deployment History & Success Rate:** Recorded in target-scoped SQL Server tables (`<base_schema>.dataops_deployment_history`, e.g., `dbo`, `test_dbo`, `prod_dbo`) and `logs/deployment_history.csv`.
+* **GitHub Actions:** Check the **Actions** tab and README badges for workflow status and downloadable artifacts.
+* **Airflow UI (`http://localhost:8080`):** Monitor `dbt_transform` DAG runs and task logs. Set `AIRFLOW_ALERT_WEBHOOK_URL` in `.env` for task failure/success alerts.
+* **Least-Privilege SQL Roles:** Grant transformation logins `db_datareader`, `db_datawriter`, and `db_ddladmin` instead of `db_owner` (see [README.md](../README.md)).

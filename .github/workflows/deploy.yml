@@ -17,6 +17,13 @@ on:
           - test
           - prod
 
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
   deploy:
     name: Deploy DBT Pipeline
@@ -60,7 +67,7 @@ jobs:
           echo "/opt/mssql-tools/bin" >> "$GITHUB_PATH"
           pip install dbt-core==1.8.7 dbt-sqlserver==1.8.7 pyodbc
 
-      - name: Check SQL Server mode
+      - name: Check SQL Server mode (fail loudly if prod secrets are missing)
         id: sql_mode
         env:
           DBT_SQL_SERVER: ${{ secrets.DBT_SQL_SERVER }}
@@ -68,8 +75,13 @@ jobs:
           PROD_SQL_SERVER: ${{ secrets.PROD_SQL_SERVER }}
         run: |
           TARGET="${{ steps.env.outputs.target }}"
+          if [ "$TARGET" = "prod" ] && [ -z "${PROD_SQL_SERVER:-}" ]; then
+            echo "ERROR: PROD_SQL_SERVER secret is required for production deployments." >&2
+            exit 1
+          fi
+
           REMOTE=""
-          if [ "$TARGET" = "prod" ] && [ -n "${PROD_SQL_SERVER:-}" ]; then
+          if [ "$TARGET" = "prod" ]; then
             REMOTE="$PROD_SQL_SERVER"
           elif [ "$TARGET" = "test" ] && [ -n "${TEST_SQL_SERVER:-}" ]; then
             REMOTE="$TEST_SQL_SERVER"
@@ -82,7 +94,7 @@ jobs:
             echo "mode=remote-server" >> "$GITHUB_OUTPUT"
           else
             echo "use_local=true" >> "$GITHUB_OUTPUT"
-            echo "mode=ci-container" >> "$GITHUB_OUTPUT"
+            echo "mode=ci-sandbox" >> "$GITHUB_OUTPUT"
           fi
 
       - name: Cache AdventureWorks2014 backup
@@ -92,7 +104,7 @@ jobs:
           path: /tmp/aw_backup
           key: adventureworks2014-bak-v1
 
-      - name: Start SQL Server container for deployment verification
+      - name: Start SQL Server sandbox (non-prod without remote secrets)
         if: steps.sql_mode.outputs.use_local == 'true'
         run: |
           mkdir -p /tmp/aw_backup
@@ -124,7 +136,7 @@ jobs:
           /opt/mssql-tools/bin/sqlcmd -S localhost -U sa -P "YourStrong@Passw0rd" -Q \
             "CREATE LOGIN imrandbtnew WITH PASSWORD = 'Imran@12345'; USE AdventureWorks2014; CREATE USER imrandbtnew FOR LOGIN imrandbtnew; ALTER ROLE db_owner ADD MEMBER imrandbtnew;"
 
-      - name: Deploy DBT models and run post-deploy smoke tests
+      - name: Deploy DBT models with backup, smoke tests, and rollback gate
         env:
           TARGET: ${{ steps.env.outputs.target }}
           ENVIRONMENT: ${{ steps.env.outputs.environment }}
@@ -134,14 +146,11 @@ jobs:
           TEST_SQL_SERVER: ${{ secrets.TEST_SQL_SERVER || secrets.DBT_SQL_SERVER || 'localhost' }}
           TEST_SQL_USER: ${{ secrets.TEST_SQL_USER || secrets.DBT_SQL_USER || 'imrandbtnew' }}
           TEST_SQL_PASSWORD: ${{ secrets.TEST_SQL_PASSWORD || secrets.DBT_SQL_PASSWORD || 'Imran@12345' }}
-          PROD_SQL_SERVER: ${{ secrets.PROD_SQL_SERVER || secrets.DBT_SQL_SERVER || 'localhost' }}
-          PROD_SQL_USER: ${{ secrets.PROD_SQL_USER || secrets.DBT_SQL_USER || 'imrandbtnew' }}
-          PROD_SQL_PASSWORD: ${{ secrets.PROD_SQL_PASSWORD || secrets.DBT_SQL_PASSWORD || 'Imran@12345' }}
+          PROD_SQL_SERVER: ${{ secrets.PROD_SQL_SERVER }}
+          PROD_SQL_USER: ${{ secrets.PROD_SQL_USER }}
+          PROD_SQL_PASSWORD: ${{ secrets.PROD_SQL_PASSWORD }}
         run: |
-          chmod +x scripts/deploy.sh scripts/rollback.sh scripts/smoke_tests.py
-          [ -f scripts/db_state.py ] && chmod +x scripts/db_state.py
-          ./scripts/deploy.sh "$ENVIRONMENT" "$TARGET"
-          python3 scripts/smoke_tests.py --target "$TARGET"
+          python3 scripts/deploy.py deploy --env "$ENVIRONMENT" --target "$TARGET"
 
       - name: Upload deployment logs, history, and DBT docs artifacts
         if: always()
@@ -177,6 +186,6 @@ jobs:
         env:
           SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
         run: |
-          curl -s -X POST -H 'Content-type: application/json' \
+          curl -fsSL --max-time 10 -X POST -H 'Content-type: application/json' \
             --data "{\"text\":\"Deploy to *${{ steps.env.outputs.environment }}* (\`${{ steps.env.outputs.target }}\`): *${{ job.status }}* (${{ steps.sql_mode.outputs.mode }})\"}" \
             "$SLACK_WEBHOOK_URL"

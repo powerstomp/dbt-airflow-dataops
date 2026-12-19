@@ -153,17 +153,26 @@ with DAG(
         doc_md="Build Gold analytics-ready aggregate marts.",
     )
 
-    dbt_test_all = BashOperator(
-        task_id="dbt_test_all",
-        bash_command=f"{dbt_cmd_prefix} test {dbt_flags}",
-        doc_md="Execute full DBT test suite including Gold and singular business-rule tests.",
+    dbt_test_gold = BashOperator(
+        task_id="dbt_test_gold",
+        bash_command=f"{dbt_cmd_prefix} test --select gold test_type:singular {dbt_flags}",
+        doc_md="Execute Gold schema tests and singular cross-layer reconciliation tests.",
     )
 
     dbt_docs_generate = BashOperator(
         task_id="dbt_docs_generate",
-        bash_command=f"{dbt_cmd_prefix} docs generate {dbt_flags}",
+        bash_command=(
+            f"{dbt_cmd_prefix} docs generate {dbt_flags} && "
+            f"mkdir -p {DBT_PROJECT_DIR}/target && "
+            "for f in manifest.json catalog.json index.html run_results.json; do "
+            f'rm -f "{DBT_PROJECT_DIR}/target/$f" && '
+            f'cp "/tmp/dbt_target/$f" "{DBT_PROJECT_DIR}/target/$f"; done'
+        ),
         on_success_callback=on_pipeline_success,
-        doc_md="Generate DBT documentation and lineage manifest.",
+        doc_md=(
+            "Generate DBT docs in /tmp/dbt_target (avoiding root-owned bind-mount clashes) "
+            "and publish the served artifacts to /opt/airflow/dbt/target."
+        ),
     )
 
     (
@@ -174,6 +183,6 @@ with DAG(
         >> dbt_run_silver
         >> dbt_test_silver
         >> dbt_run_gold
-        >> dbt_test_all
+        >> dbt_test_gold
         >> dbt_docs_generate
     )

@@ -2,100 +2,127 @@ version: 2
 
 models:
   - name: brnz_customers
-    description: Bronze staging view combining AdventureWorks Customer and Person records
+    description: 1:1 Bronze staging view of Sales.Customer
     columns:
-      - name: CustomerID
+      - name: customer_id
         description: Unique customer primary key
         tests:
           - unique
           - not_null
-      - name: FirstName
-        description: Customer first name from Person.Person
-      - name: LastName
-        description: Customer last name from Person.Person
-      - name: EmailPromotion
-        description: Email promotion preference flag (0, 1, or 2)
-      - name: StoreID
+      - name: person_id
+        description: Foreign key to Person.BusinessEntityID when customer is an individual
+      - name: store_id
         description: Foreign key to store if customer is a store contact
-      - name: TerritoryID
+      - name: territory_id
         description: Sales territory identifier
       - name: last_modified_date
         description: Timestamp when the customer record was last modified
 
-  - name: brnz_products
-    description: Bronze staging view combining AdventureWorks Product and ProductSubcategory records
+  - name: brnz_persons
+    description: 1:1 Bronze staging view of Person.Person
     columns:
-      - name: ProductID
+      - name: business_entity_id
+        description: Unique person primary key
+        tests:
+          - unique
+          - not_null
+      - name: first_name
+        description: Person first name
+      - name: last_name
+        description: Person last name
+      - name: email_promotion
+        description: Email promotion preference flag (0, 1, or 2)
+      - name: last_modified_date
+        description: Timestamp when the person record was last modified
+
+  - name: brnz_products
+    description: 1:1 Bronze staging view of Production.Product
+    columns:
+      - name: product_id
         description: Unique product primary key
         tests:
           - unique
           - not_null
-      - name: ProductName
+      - name: product_name
         description: Name of the product
         tests:
           - not_null
-      - name: ProductNumber
+      - name: product_number
         description: Unique product SKU / number
         tests:
           - unique
           - not_null
-      - name: MakeFlag
+      - name: make_flag
         description: Flag indicating if product is manufactured in-house (1) or purchased (0)
-      - name: FinishedGoodsFlag
+      - name: finished_goods_flag
         description: Flag indicating if product is a salable finished good
-      - name: Color
+      - name: color
         description: Product color
-      - name: SafetyStockLevel
+      - name: safety_stock_level
         description: Minimum inventory quantity before reorder
-      - name: ReorderPoint
+      - name: reorder_point
         description: Inventory level that triggers a purchase or work order
-      - name: StandardCost
+      - name: standard_cost
         description: Standard manufacturing or acquisition cost
-      - name: ListPrice
+      - name: list_price
         description: Selling list price
-      - name: Size
+      - name: size
         description: Product size
-      - name: SizeUnitMeasureCode
+      - name: size_unit_measure_code
         description: Unit of measure for product size
-      - name: WeightUnitMeasureCode
+      - name: weight_unit_measure_code
         description: Unit of measure for product weight
-      - name: Weight
+      - name: weight
         description: Product weight
-      - name: DaysToManufacture
+      - name: days_to_manufacture
         description: Days required to manufacture the product
-      - name: ProductLine
+      - name: product_line
         description: Product line code (R = Road, M = Mountain, T = Touring, S = Standard)
-      - name: Class
+      - name: class
         description: Product class (H = High, M = Medium, L = Low)
-      - name: Style
+      - name: style
         description: Product style (W = Women's, M = Men's, U = Universal)
-      - name: ProductSubcategoryID
-        description: Foreign key to ProductSubcategory
-      - name: ProductModelID
+      - name: product_subcategory_id
+        description: Foreign key to brnz_product_subcategories
+        tests:
+          - relationships:
+              to: ref('brnz_product_subcategories')
+              field: product_subcategory_id
+      - name: product_model_id
         description: Foreign key to ProductModel
-      - name: SellStartDate
+      - name: sell_start_date
         description: Date product became available for sale
-      - name: SellEndDate
+      - name: sell_end_date
         description: Date product was no longer available for sale
-      - name: DiscontinuedDate
+      - name: discontinued_date
         description: Date product was discontinued
-      - name: SubcategoryName
-        description: Name of the product subcategory
-      - name: ProductCategoryID
-        description: Foreign key to ProductCategory
       - name: last_modified_date
         description: Timestamp when the product record was last modified
 
-  - name: brnz_sales_orders
-    description: Bronze staging view combining sales order headers and line-item details
+  - name: brnz_product_subcategories
+    description: 1:1 Bronze staging view of Production.ProductSubcategory
     columns:
-      - name: sales_order_id
-        description: Primary key for sales orders
+      - name: product_subcategory_id
+        description: Unique product subcategory primary key
+        tests:
+          - unique
+          - not_null
+      - name: product_category_id
+        description: Foreign key to ProductCategory
+      - name: subcategory_name
+        description: Name of the product subcategory
         tests:
           - not_null
-      - name: order_detail_id
-        description: Primary key for sales order details
+      - name: last_modified_date
+        description: Timestamp when the subcategory record was last modified
+
+  - name: brnz_sales_order_headers
+    description: 1:1 Bronze staging view of Sales.SalesOrderHeader
+    columns:
+      - name: sales_order_id
+        description: Unique sales order primary key
         tests:
+          - unique
           - not_null
       - name: order_date
         description: Date when the order was placed
@@ -112,33 +139,48 @@ models:
       - name: purchase_order_number
         description: Customer purchase order number
       - name: customer_id
-        description: Foreign key reference to customer
+        description: Foreign key reference to brnz_customers
         tests:
           - not_null
           - relationships:
               to: ref('brnz_customers')
-              field: CustomerID
+              field: customer_id
       - name: sales_person_id
         description: ID of the sales person
       - name: territory_id
         description: Sales territory ID
+      - name: last_modified_date
+        description: Timestamp when the order header was last modified
+
+  - name: brnz_sales_order_details
+    description: 1:1 Bronze staging view of Sales.SalesOrderDetail
+    columns:
+      - name: order_detail_id
+        description: Unique sales order detail primary key
+        tests:
+          - unique
+          - not_null
+      - name: sales_order_id
+        description: Foreign key reference to brnz_sales_order_headers
+        tests:
+          - not_null
+          - relationships:
+              to: ref('brnz_sales_order_headers')
+              field: sales_order_id
       - name: product_id
-        description: Foreign key reference to product
+        description: Foreign key reference to brnz_products
         tests:
           - not_null
           - relationships:
               to: ref('brnz_products')
-              field: ProductID
+              field: product_id
       - name: order_qty
         description: Quantity ordered
       - name: unit_price
-        description: Unit price of the product
+        description: Unit selling price before discount
       - name: unit_price_discount
-        description: Discount amount
+        description: Discount rate as a decimal fraction (0.00 to 1.00)
       - name: line_total
-        description: Total amount for this line item
-    tests:
-      - dbt_utils.unique_combination_of_columns:
-          combination_of_columns:
-            - sales_order_id
-            - order_detail_id
+        description: Net total amount for this line item
+      - name: last_modified_date
+        description: Timestamp when the order detail was last modified

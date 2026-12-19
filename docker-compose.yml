@@ -51,7 +51,6 @@ services:
       - ./airflow/logs:/opt/airflow/logs
       - ./airflow/plugins:/opt/airflow/plugins
       - ./dbt:/opt/airflow/dbt
-      - /var/run/docker.sock:/var/run/docker.sock
     ports:
       - "8080:8080"
     command: bash -c "airflow db init && airflow users create --username admin --firstname Admin --lastname User --role Admin --email admin@example.com --password admin && airflow webserver"
@@ -79,7 +78,6 @@ services:
       - ./airflow/logs:/opt/airflow/logs
       - ./airflow/plugins:/opt/airflow/plugins
       - ./dbt:/opt/airflow/dbt
-      - /var/run/docker.sock:/var/run/docker.sock
     command: airflow scheduler
     networks:
       - dbt_airflow_network
@@ -104,4 +102,4 @@ volumes:
 
 networks:
   dbt_airflow_network:
-    driver: bridge 
+    driver: bridge

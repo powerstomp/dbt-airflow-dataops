@@ -8,7 +8,15 @@
 }}
 
 with sales as (
-    select * from {{ ref('slvr_sales_orders') }}
+    select
+        order_date,
+        sales_order_id,
+        customer_id,
+        order_qty,
+        line_total,
+        order_channel,
+        has_discount
+    from {{ ref('slvr_sales_orders') }}
 ),
 
 daily_summary as (
@@ -19,11 +27,21 @@ daily_summary as (
         sum(order_qty) as total_items_sold,
         sum(line_total) as total_revenue,
         avg(line_total) as avg_order_line_value,
-        sum(case when order_channel = 'Online' then 1 else 0 end) as online_orders,
-        sum(case when order_channel = 'Offline' then 1 else 0 end) as offline_orders,
+        count(distinct case when order_channel = 'Online' then sales_order_id end) as online_orders,
+        count(distinct case when order_channel = 'Offline' then sales_order_id end) as offline_orders,
         sum(case when has_discount = 1 then line_total else 0 end) as discounted_revenue
     from sales
     group by cast(order_date as date)
 )
 
-select * from daily_summary
+select
+    order_date,
+    total_orders,
+    unique_customers,
+    total_items_sold,
+    total_revenue,
+    avg_order_line_value,
+    online_orders,
+    offline_orders,
+    discounted_revenue
+from daily_summary
