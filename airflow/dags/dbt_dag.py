@@ -103,9 +103,9 @@ with DAG(
 ) as dag:
     dbt_cmd_prefix = (
         f"cd {DBT_PROJECT_DIR} && "
-        "mkdir -p /home/airflow/dbt_packages /tmp/dbt_target /tmp/dbt_logs && "
+        "mkdir -p /home/airflow/dbt_packages /tmp/dbt_logs && "
         "export DBT_PACKAGES_INSTALL_PATH=/home/airflow/dbt_packages "
-        "DBT_TARGET_PATH=/tmp/dbt_target "
+        f"DBT_TARGET_PATH={DBT_PROJECT_DIR}/target "
         "DBT_LOG_PATH=/tmp/dbt_logs && "
         "dbt --no-use-colors"
     )
@@ -153,10 +153,10 @@ with DAG(
         doc_md="Build Gold analytics-ready aggregate marts.",
     )
 
-    dbt_test_all = BashOperator(
-        task_id="dbt_test_all",
-        bash_command=f"{dbt_cmd_prefix} test {dbt_flags}",
-        doc_md="Execute full DBT test suite including Gold and singular business-rule tests.",
+    dbt_test_gold = BashOperator(
+        task_id="dbt_test_gold",
+        bash_command=f"{dbt_cmd_prefix} test --select gold test_type:singular {dbt_flags}",
+        doc_md="Execute Gold schema tests and singular cross-layer reconciliation tests.",
     )
 
     dbt_docs_generate = BashOperator(
@@ -174,6 +174,6 @@ with DAG(
         >> dbt_run_silver
         >> dbt_test_silver
         >> dbt_run_gold
-        >> dbt_test_all
+        >> dbt_test_gold
         >> dbt_docs_generate
     )
