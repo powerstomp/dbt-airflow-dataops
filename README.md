@@ -3,6 +3,8 @@
 [![DBT CI Pipeline](https://github.com/powerstomp/dbt-airflow-dataops/actions/workflows/ci.yml/badge.svg)](https://github.com/powerstomp/dbt-airflow-dataops/actions/workflows/ci.yml)
 [![Deploy Pipeline](https://github.com/powerstomp/dbt-airflow-dataops/actions/workflows/deploy.yml/badge.svg)](https://github.com/powerstomp/dbt-airflow-dataops/actions/workflows/deploy.yml)
 
+> **Note:** `Deploy Pipeline` on `main` intentionally fails closed when `PROD_SQL_SERVER` is unset; `develop` runs green against an isolated `ci-sandbox` SQL Server container.
+
 Containerized DataOps pipeline extracting **AdventureWorks2014** from **SQL Server 2019**, transforming it across **1:1 Bronze -> Silver -> Gold** layers with **DBT**, orchestrating quality-gated runs in **Apache Airflow**, and automating testing, timestamped backup/rollback, and deployment via **GitHub Actions** and a unified Python CLI (`scripts/deploy.py`).
 
 ![System Architecture](docs/architecture_diagram.png)
@@ -31,7 +33,7 @@ docker compose exec dbt dbt docs generate --profiles-dir .
 docker compose exec -d dbt dbt docs serve --profiles-dir . --port 8081 --host 0.0.0.0
 ```
 
-* **Airflow UI:** `http://localhost:8080` (`admin` / `admin`) — unpause and trigger **`dbt_transform`**. Generated docs write directly to the shared `dbt/target/` served on `:8081`.
+* **Airflow UI:** `http://localhost:8080` (`admin` / `admin`) — unpause and trigger **`dbt_transform`**. Airflow builds in `/tmp/dbt_target` and publishes the served docs artifacts (`manifest.json`, `catalog.json`, `index.html`, `run_results.json`) to `dbt/target/` for `:8081`.
 * **DBT Lineage UI:** `http://localhost:8081`
 
 ## Documentation
