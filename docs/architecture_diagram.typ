@@ -4,7 +4,7 @@
 #set text(font: "Segoe UI", size: 9.5pt, fill: rgb("#0f172a"))
 
 #let card(title, body, accent, bg) = block(
-  width: 155pt,
+  width: 162pt,
   inset: 9pt,
   radius: 6pt,
   fill: bg,
@@ -12,7 +12,7 @@
   [
     #text(weight: "bold", size: 10pt, fill: rgb("#0f172a"))[#title]
     #v(3pt)
-    #text(size: 8.2pt, fill: rgb("#334155"))[#body]
+    #text(size: 8.1pt, fill: rgb("#334155"))[#body]
   ],
 )
 
@@ -20,7 +20,7 @@
   #text(weight: "bold", size: 13pt, fill: rgb("#0f172a"))[AdventureWorks DataOps Pipeline — System Architecture]
   #v(10pt)
   #diagram(
-    spacing: (60pt, 46pt),
+    spacing: (58pt, 46pt),
     node-inset: 0pt,
     edge-stroke: 1.2pt + rgb("#475569"),
 
@@ -32,19 +32,19 @@
       rgb("#eff6ff"),
     )),
     node((1, 0), card(
-      "Bronze Layer (Views)",
-      [`brnz_customers` \ `brnz_products` \ `brnz_sales_orders`],
+      "Bronze Layer (6 Views)",
+      [`brnz_customers`, `brnz_persons` \ `brnz_products`, `brnz_product_subcategories` \ `brnz_sales_order_headers` / `_details`],
       rgb("#d97706"),
       rgb("#fffbeb"),
     )),
     node((2, 0), card(
-      "Silver Layer (Tables)",
+      "Silver Layer (3 Tables)",
       [`slvr_customers` \ `slvr_products` \ `slvr_sales_orders` (+ indexes)],
       rgb("#64748b"),
       rgb("#f8fafc"),
     )),
     node((3, 0), card(
-      "Gold Layer (Marts)",
+      "Gold Layer (3 Marts)",
       [`gld_customer_metrics` \ `gld_product_performance` \ `gld_sales_summary` (+ indexes)],
       rgb("#ca8a04"),
       rgb("#fefce8"),
@@ -53,7 +53,7 @@
     // Bottom row: CI/CD, Airflow, Postgres, Consumers
     node((0, 1), card(
       "GitHub Actions CI/CD",
-      [`ci.yml`: lint, compile, run, test \ `deploy.yml`: backup, smoke tests, \ auto-rollback, deploy history],
+      [`ci.yml`: lint, pytest, compile, test \ `deploy.yml`: `scripts/deploy.py`, \ backup, smoke gate, rollback],
       rgb("#7c3aed"),
       rgb("#f5f3ff"),
     )),
@@ -71,13 +71,13 @@
     )),
     node((3, 1), card(
       "BI & Lineage UI (:8081)",
-      [VS Code `mssql` (`dev`/`test`/`prod`) \ `dbt docs serve` lineage graph \ 16 post-deploy smoke checks],
+      [VS Code `mssql` (`dev`/`test`/`prod`) \ `dbt docs serve` (shared target) \ 19 post-deploy smoke checks],
       rgb("#475569"),
       rgb("#f1f5f9"),
     )),
 
     // Orthogonal edges (no crossing boxes or text)
-    edge((0, 0), (1, 0), "->", label: text(size: 8.5pt)[freshness], label-side: left, label-sep: 5pt),
+    edge((0, 0), (1, 0), "->", label: text(size: 8.5pt)[1:1 raw], label-side: left, label-sep: 5pt),
     edge((1, 0), (2, 0), "->", label: text(size: 8.5pt)[test gate], label-side: left, label-sep: 5pt),
     edge((2, 0), (3, 0), "->", label: text(size: 8.5pt)[test gate], label-side: left, label-sep: 5pt),
 

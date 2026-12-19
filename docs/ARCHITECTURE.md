@@ -31,20 +31,26 @@ flowchart TB
 
 ## 2. Medallion Data Lineage
 
+Bronze views are **1:1 typed projections** of each source table with zero joins; joins, cleaning, and enrichment happen in **Silver**; **Gold** builds aggregated, reconciled business marts.
+
 ```mermaid
 flowchart LR
     S1["Sales.Customer"] --> BC["brnz_customers (view)"]
-    S2["Person.Person"] --> BC
+    S2["Person.Person"] --> BP2["brnz_persons (view)"]
     S3["Production.Product"] --> BP["brnz_products (view)"]
-    S4["Production.ProductSubcategory"] --> BP
-    S5["Sales.SalesOrderHeader"] --> BSO["brnz_sales_orders (view)"]
-    S6["Sales.SalesOrderDetail"] --> BSO
+    S4["Production.ProductSubcategory"] --> BPS["brnz_product_subcategories (view)"]
+    S5["Sales.SalesOrderHeader"] --> BSOH["brnz_sales_order_headers (view)"]
+    S6["Sales.SalesOrderDetail"] --> BSOD["brnz_sales_order_details (view)"]
 
     BC --> SC["slvr_customers (table)"]
+    BP2 --> SC
     BP --> SP["slvr_products (table)"]
-    BSO --> SSO["slvr_sales_orders (table)"]
-    BP --> SSO
-    BC --> SSO
+    BPS --> SP
+
+    BSOH --> SSO["slvr_sales_orders (table)"]
+    BSOD --> SSO
+    SC --> SSO
+    SP --> SSO
 
     SC --> GCM["gld_customer_metrics (table)"]
     SSO --> GCM
@@ -63,8 +69,8 @@ flowchart LR
     TB --> RS["dbt_run_silver"]
     RS --> TS["dbt_test_silver"]
     TS --> RG["dbt_run_gold"]
-    RG --> TA["dbt_test_all"]
-    TA --> DG["dbt_docs_generate"]
+    RG --> TG["dbt_test_gold"]
+    TG --> DG["dbt_docs_generate"]
 ```
 
-Quality gates between layers ensure that downstream Silver or Gold tables are never refreshed if upstream tests fail.
+Quality gates between layers ensure downstream Silver or Gold tables are never refreshed if upstream tests fail. `dbt_test_gold` executes only Gold schema tests and singular cross-layer reconciliation tests (avoiding redundant re-runs of Bronze and Silver tests). `dbt_docs_generate` writes to the shared `/opt/airflow/dbt/target` mount so the lineage UI on `:8081` reflects the latest DAG run.

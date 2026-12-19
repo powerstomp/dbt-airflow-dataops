@@ -47,11 +47,11 @@ docker-compose exec dbt dbt deps
 
 # Run DBT models
 docker-compose exec dbt dbt run
-docker-compose exec dbt dbt run --select brnz_sales_orders  # Run specific model
+docker-compose exec dbt dbt run --select brnz_sales_order_headers  # Run specific model
 
 # Run DBT tests
 docker-compose exec dbt dbt test
-docker-compose exec dbt dbt test --select brnz_sales_orders  # Test specific model
+docker-compose exec dbt dbt test --select brnz_sales_order_headers  # Test specific model
 
 # DBT debug
 docker-compose exec dbt dbt debug
