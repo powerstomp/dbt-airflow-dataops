@@ -37,6 +37,20 @@ def test_resolve_connection_params_prod_requires_password(monkeypatch):
         deploy.resolve_connection_params("prod")
 
 
+def test_build_connection_string_quotes_odbc_values():
+    params = {
+        "server": "sql;host",
+        "database": "Adventure Works",
+        "user": "user;1",
+        "password": "p;a}ss",
+    }
+    conn_str = deploy.build_connection_string(params)
+    assert "SERVER={sql;host};" in conn_str
+    assert "DATABASE={Adventure Works};" in conn_str
+    assert "UID={user;1};" in conn_str
+    assert "PWD={p;a}}ss};" in conn_str
+
+
 def test_resolve_database_respects_target_override(monkeypatch):
     monkeypatch.setenv("DBT_SQL_DATABASE", "AdventureWorks_Dev")
     monkeypatch.setenv("TEST_SQL_DATABASE", "AdventureWorks_Test")

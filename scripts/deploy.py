@@ -127,19 +127,26 @@ def resolve_connection_params(target: str) -> dict:
     }
 
 
+def _odbc_quote(value: str) -> str:
+    return "{" + value.replace("}", "}}") + "}"
+
+
+def build_connection_string(params: dict) -> str:
+    return (
+        "DRIVER={ODBC Driver 17 for SQL Server};"
+        f"SERVER={_odbc_quote(params['server'])};"
+        f"DATABASE={_odbc_quote(params['database'])};"
+        f"UID={_odbc_quote(params['user'])};"
+        f"PWD={_odbc_quote(params['password'])};"
+        "TrustServerCertificate=yes;"
+    )
+
+
 def connect_db(params: dict, autocommit: bool = True):
     """Open a pyodbc connection to SQL Server (imported lazily for unit testing)."""
     import pyodbc
 
-    conn_str = (
-        "DRIVER={ODBC Driver 17 for SQL Server};"
-        f"SERVER={params['server']};"
-        f"DATABASE={params['database']};"
-        f"UID={params['user']};"
-        f"PWD={params['password']};"
-        "TrustServerCertificate=yes;"
-    )
-    return pyodbc.connect(conn_str, timeout=20, autocommit=autocommit)
+    return pyodbc.connect(build_connection_string(params), timeout=20, autocommit=autocommit)
 
 
 def _object_exists(cursor, schema: str, name: str, obj_type: str) -> bool:
