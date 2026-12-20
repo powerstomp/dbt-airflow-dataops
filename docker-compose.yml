@@ -45,6 +45,10 @@ services:
       - AIRFLOW__CORE__PARALLELISM=2
       - AIRFLOW__WEBSERVER__WORKERS=1
       - DBT_TARGET=${DBT_TARGET:-dev}
+      - DBT_SQL_SERVER=${DBT_SQL_SERVER:-sqlserver}
+      - DBT_SQL_DATABASE=${DBT_SQL_DATABASE:-AdventureWorks2014}
+      - DBT_SQL_USER=${DBT_SQL_USER:-imrandbtnew}
+      - DBT_SQL_PASSWORD=${DBT_SQL_PASSWORD:-Imran@12345}
       - AIRFLOW_ALERT_WEBHOOK_URL=${AIRFLOW_ALERT_WEBHOOK_URL:-}
     volumes:
       - ./airflow/dags:/opt/airflow/dags
@@ -72,6 +76,10 @@ services:
       - AIRFLOW__CORE__PARALLELISM=2
       - AIRFLOW__SCHEDULER__PARSING_PROCESSES=1
       - DBT_TARGET=${DBT_TARGET:-dev}
+      - DBT_SQL_SERVER=${DBT_SQL_SERVER:-sqlserver}
+      - DBT_SQL_DATABASE=${DBT_SQL_DATABASE:-AdventureWorks2014}
+      - DBT_SQL_USER=${DBT_SQL_USER:-imrandbtnew}
+      - DBT_SQL_PASSWORD=${DBT_SQL_PASSWORD:-Imran@12345}
       - AIRFLOW_ALERT_WEBHOOK_URL=${AIRFLOW_ALERT_WEBHOOK_URL:-}
     volumes:
       - ./airflow/dags:/opt/airflow/dags
@@ -88,6 +96,12 @@ services:
       dockerfile: Dockerfile
     depends_on:
       - sqlserver
+    environment:
+      - DBT_TARGET=${DBT_TARGET:-dev}
+      - DBT_SQL_SERVER=${DBT_SQL_SERVER:-sqlserver}
+      - DBT_SQL_DATABASE=${DBT_SQL_DATABASE:-AdventureWorks2014}
+      - DBT_SQL_USER=${DBT_SQL_USER:-imrandbtnew}
+      - DBT_SQL_PASSWORD=${DBT_SQL_PASSWORD:-Imran@12345}
     volumes:
       - ./dbt:/usr/app/dbt
     ports:

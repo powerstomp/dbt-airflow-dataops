@@ -37,6 +37,20 @@ def test_resolve_connection_params_prod_requires_password(monkeypatch):
         deploy.resolve_connection_params("prod")
 
 
+def test_build_connection_string_quotes_odbc_values():
+    params = {
+        "server": "sql;host",
+        "database": "Adventure Works",
+        "user": "user;1",
+        "password": "p;a}ss",
+    }
+    conn_str = deploy.build_connection_string(params)
+    assert "SERVER={sql;host};" in conn_str
+    assert "DATABASE={Adventure Works};" in conn_str
+    assert "UID={user;1};" in conn_str
+    assert "PWD={p;a}}ss};" in conn_str
+
+
 def test_resolve_database_respects_target_override(monkeypatch):
     monkeypatch.setenv("DBT_SQL_DATABASE", "AdventureWorks_Dev")
     monkeypatch.setenv("TEST_SQL_DATABASE", "AdventureWorks_Test")
@@ -69,6 +83,32 @@ def test_execute_deploy_rolls_back_on_smoke_failure(tmp_path, monkeypatch):
     assert code == 1
     restore.assert_called_once()
     assert history.call_args[0][2] == "ROLLED_BACK"
+
+
+def test_execute_deploy_records_rollback_failed_when_restore_raises(tmp_path, monkeypatch):
+    monkeypatch.setattr(deploy, "ROOT_DIR", tmp_path)
+    monkeypatch.setattr(deploy, "DBT_DIR", tmp_path / "dbt")
+    (tmp_path / "dbt").mkdir()
+
+    restore = MagicMock(side_effect=RuntimeError("restore boom"))
+    history = MagicMock()
+
+    code = deploy.execute_deploy(
+        environment="testing",
+        target="test",
+        dbt_runner=lambda args: None,
+        backup_fn=lambda target, bdir, ts: {"views": [], "tables": [{"table": "slvr_customers"}]},
+        restore_fn=restore,
+        smoke_fn=lambda target: False,
+        history_fn=history,
+    )
+
+    assert code == 1
+    restore.assert_called_once()
+    assert history.call_args[0][2] == "ROLLBACK_FAILED"
+    notes = history.call_args[0][4]
+    assert "restore boom" in notes
+    assert "smoke tests failed" in notes
 
 
 def test_execute_deploy_marks_failed_when_backup_has_zero_objects(tmp_path, monkeypatch):
