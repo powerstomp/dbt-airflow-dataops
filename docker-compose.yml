@@ -7,7 +7,7 @@ services:
       - ACCEPT_EULA=Y
       - SA_PASSWORD=YourStrong@Passw0rd
       - MSSQL_PID=Express
-      - MSSQL_MEMORY_LIMIT_MB=2048
+      - MSSQL_MEMORY_LIMIT_MB=1024
     ports:
       - "1433:1433"
     volumes:
@@ -57,7 +57,8 @@ services:
       - ./dbt:/opt/airflow/dbt
     ports:
       - "8080:8080"
-    command: bash -c "airflow db init && airflow users create --username admin --firstname Admin --lastname User --role Admin --email admin@example.com --password admin && airflow webserver"
+    restart: unless-stopped
+    command: bash -c "airflow db init && (airflow users create --username admin --firstname Admin --lastname User --role Admin --email admin@example.com --password admin || true) && airflow webserver"
     networks:
       - dbt_airflow_network
 
