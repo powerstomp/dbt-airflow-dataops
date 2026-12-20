@@ -108,7 +108,7 @@ def resolve_connection_params(target: str) -> dict:
         raise ValueError(f"Unsupported target: {target!r}")
     cfg = TARGET_CONFIG[target]
 
-    server = os.environ.get(cfg["server_env"]) or os.environ.get("DBT_SQL_SERVER") or "localhost"
+    server = os.environ.get(cfg["server_env"]) or os.environ.get("DBT_SQL_SERVER") or "sqlserver"
     database = resolve_database(target)
     user = os.environ.get(cfg["user_env"]) or os.environ.get("DBT_SQL_USER") or "imrandbtnew"
     password = os.environ.get(cfg["password_env"]) or os.environ.get("DBT_SQL_PASSWORD")

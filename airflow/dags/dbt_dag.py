@@ -165,8 +165,7 @@ with DAG(
             f"{dbt_cmd_prefix} docs generate {dbt_flags} && "
             f"mkdir -p {DBT_PROJECT_DIR}/target && "
             "for f in manifest.json catalog.json index.html run_results.json; do "
-            f'rm -f "{DBT_PROJECT_DIR}/target/$f" && '
-            f'cp "/tmp/dbt_target/$f" "{DBT_PROJECT_DIR}/target/$f"; done'
+            f'cp -f "/tmp/dbt_target/$f" "{DBT_PROJECT_DIR}/target/$f"; done'
         ),
         on_success_callback=on_pipeline_success,
         doc_md=(
